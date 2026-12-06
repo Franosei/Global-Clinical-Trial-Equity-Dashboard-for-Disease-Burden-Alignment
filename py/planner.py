@@ -275,7 +275,8 @@ def optimise_plan(
     factor = scale.reindex(iso3).to_numpy(float)
     eligible = np.isfinite(factor) & (factor > 0) & (burden > 0)
     factor = np.where(eligible, factor, np.inf)
-    spare = headroom.reindex(iso3).fillna(0).to_numpy(float) if reuse_capacity else np.zeros(len(iso3))
+    # The optimizer consumes headroom in place, so it needs a writable copy.
+    spare = headroom.reindex(iso3).fillna(0).to_numpy(dtype=float, copy=True) if reuse_capacity else np.zeros(len(iso3))
     hub_capacity = new_capacity.reindex(iso3).fillna(1).clip(lower=1).to_numpy(int) if reuse_capacity else np.ones(len(iso3), int)
     open_slots = np.zeros(len(iso3))
 

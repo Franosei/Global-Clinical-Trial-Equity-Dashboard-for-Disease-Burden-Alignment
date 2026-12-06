@@ -23,4 +23,7 @@ USER app
 # Railway supplies PORT at runtime. 8080 keeps the image convenient elsewhere.
 EXPOSE 8080
 
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+    CMD ["python", "-c", "import os, urllib.request; urllib.request.urlopen(f\"http://127.0.0.1:{os.getenv('PORT', '8080')}/health\", timeout=3)"]
+
 CMD ["sh", "-c", "exec python -m waitress --listen=0.0.0.0:${PORT:-8080} --threads=${WAITRESS_THREADS:-4} app:server"]
