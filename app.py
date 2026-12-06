@@ -379,6 +379,12 @@ year_marks[CURRENT_YEAR] = str(CURRENT_YEAR)
 app = Dash(__name__, title="Trial Equity Atlas", update_title="Recomputing…")
 server = app.server
 
+
+@server.get("/health")
+def health() -> tuple[dict[str, str], int]:
+    """Fast readiness endpoint for Railway and container health checks."""
+    return {"status": "ok"}, 200
+
 app.layout = html.Div(
     [
         dcc.Store(id="snapshot-token", data=_snapshot_token()),

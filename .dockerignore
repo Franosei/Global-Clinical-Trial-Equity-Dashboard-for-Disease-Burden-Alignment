@@ -1,0 +1,25 @@
+.git
+.github
+.pytest_cache
+.ruff_cache
+.tmp
+.venv
+__pycache__
+*.py[cod]
+*.log
+.env
+.env.*
+
+# Development and historical implementations are not needed by the Dash app.
+tests
+docs
+r
+renv
+.Rprofile
+*.ipynb
+data_output
+
+# Raw downloads are large and the application uses the committed clean/gold
+# snapshots instead. This also protects locally cached source files from being
+# sent as part of the Docker build context.
+data/raw

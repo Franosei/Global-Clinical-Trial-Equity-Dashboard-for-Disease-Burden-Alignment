@@ -240,6 +240,38 @@ For a local production-style process, use Waitress:
 py -m waitress --listen=0.0.0.0:8050 app:server
 ```
 
+### Docker
+
+Build and run the same image used in production:
+
+```powershell
+docker build -t trial-equity-atlas .
+docker run --rm -p 8080:8080 -e PORT=8080 trial-equity-atlas
+```
+
+Open `http://127.0.0.1:8080`. The container runs Waitress as a non-root user
+and listens on the `PORT` environment variable.
+
+### Deploying to Railway
+
+1. Push this repository to GitHub and create a Railway service from that
+   repository. Keep the service root directory set to the repository root.
+2. Railway will automatically detect the root `Dockerfile`; no build command or
+   start command is needed. Remove any old custom commands that try to run
+   `main.py` or otherwise override the Dockerfile command.
+3. In **Settings > Deploy > Healthcheck Path**, set `/health`.
+4. In **Settings > Networking**, generate a public domain after the deployment
+   becomes healthy.
+
+Railway injects `PORT` automatically. Do not set a fixed port. The optional
+`WAITRESS_THREADS` variable defaults to `4`. The image includes the committed
+clean and gold Parquet snapshots, so the dashboard can start without rebuilding
+or downloading its source data during deployment.
+
+Snapshot refreshes performed by a running container are ephemeral and will be
+replaced by the committed snapshots on the next deployment. Commit refreshed
+snapshots before deploying when they need to survive redeployment.
+
 ## Rebuilding the analytical data
 
 The complete pipeline can be run with:
