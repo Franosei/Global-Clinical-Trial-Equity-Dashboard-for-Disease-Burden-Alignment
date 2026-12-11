@@ -96,6 +96,46 @@ Burden estimates are published less frequently than trial registrations. They ar
 
 > **Correction (October 2026).** Earlier snapshots matched WHO indicators by keyword and took any code beginning `SA_` to be a DALY series. In the WHO catalogue `SA_` denotes substance-abuse indicators, so several diseases were measured with unrelated series (tuberculosis used drowning DALYs and HIV/AIDS used alcohol-policy indicators). Results produced before this correction should not be used.
 
+### Evidence roadmap
+
+The dashboard separates the reproducible public-data screening layer from evidence that is more decision-relevant but is not consistently available in public registries. It does not upgrade a proxy merely by renaming it. An enhanced measure is introduced only when its source, cohort, geography, observation period, completeness, transformation logic and independent domain review have been recorded.
+
+| Domain | Current methodology | Recommended enhancement | Validated evidence needed | Readiness |
+| --- | --- | --- | --- | --- |
+| Trial participation | Registered study-country activity | Actual participant enrolment by country | Posted ClinicalTrials.gov results with a reconcilable breakdown. Where comparable reported trials support inference, the Enrolment chapter labels estimates separately. | Available across the 33 tracked diseases |
+| Site capability | Historical facility listings | Verified recruitment and operational capacity | Site qualification plus activation, screening, enrolment, retention and quality metrics. Registry history remains a discovery signal, not spare capacity. | External validation required |
+| Clinical specificity | Broad disease classification | Disease subtype, stage and severity | The Enrolment chapter uses narrower registry MeSH terms and explicit cancer stages. Unspecified classifications remain visible. Independent clinical review is pending. | Registry classification available |
+| Patient need | WHO DALYs | Incidence, prevalence and protocol-eligible population | WHO and disease-specific surveillance, licensed burden estimates where appropriate, and a protocol-specific eligibility funnel. Eligible population is not prevalence. | Public data partly available |
+| Representation | Country-level equity | Within-country and demographic representation | Geocoded participant aggregates linked to comparable population benchmarks, with privacy controls and small-cell suppression. | External participant data required |
+| Economics | Estimated site costs and price-level scaling | Protocol- and country-specific actual costs | The Resource plan shows public contract evidence for CELIA. Reconciled invoices or finance records are needed for actual spend. | Public contract evidence pilot |
+
+Until a validation gate is met, a new field is labelled **contextual** or **experimental** and cannot influence prioritisation. This prevents missing participant, capacity or cost data from being back-filled using weaker country or registry proxies.
+
+### Country enrolment and clinical classification
+
+The **Enrolment** chapter uses the dashboard's disease and study-year selection. It shows public country counts, estimates where validation supports them, and the number of listed trials with unresolved country counts. Its country sums cover the available study records. A blank means we have no count of that type for the selection. The study lookup shows the source record and whether the country count was reported or estimated.
+
+The 11 December 2026 snapshot covers all 33 Atlas disease cohorts. The disease-level views include 8,861 reconciled trial–disease records and 7,555 estimates across 16 diseases. The total includes 238 multi-country estimates in the broad diabetes cohort. The same trial can appear in several disease cohorts.
+
+Use **Clinical classification** to select a narrower term, such as type 2 diabetes, ischaemic stroke or non-small-cell lung cancer. ClinicalTrials.gov assigns the MeSH descriptors, and the [NLM MeSH 2026 hierarchy](https://www.nlm.nih.gov/databases/download/mesh.html) scopes them to the Atlas disease of interest. The application also surfaces a cancer stage, chronic kidney disease stage or severe asthma when it is explicit in the registered condition. Other cases retain the classification available in the registry, including an explicit unknown option. These are study-level tags, and independent clinical review is pending. A trial can carry several tags, so a filtered view counts participants in the selected trials, and these counts can overlap across filters.
+
+The selected classification defines a fresh validation cohort. For example, the broad diabetes multi-country model passed its checks, while type 2 diabetes supported only the single-country inference in this snapshot.
+
+- **Source and reconciliation.** The importer fetches ClinicalTrials.gov results and registry locations by NCT ID for the existing interventional disease cohort. Country counts must be integer participant counts and reconcile both by arm and in total to the actual study enrolment. Aggregate columns are checked against the arm counts. Unresolved countries, ambiguous or restricted analysis populations, inconsistent totals and ambiguous tables are excluded. The same trial can belong to more than one disease cohort, so counts should be interpreted within a disease. The inherited disease matching rules still await independent review.
+- **Single listed country.** A completed trial with a positive actual total is eligible when the registry lists one mapped country and records no different removed country. For the same disease and country, the evidence must include at least 25 newer trials with reconciled data. The one-sided 95% Wilson lower bound for exact agreement must be at least 90%, and the target phase needs at least three newer reported trials with no disagreements in that phase. An available but conflicting country table always takes precedence over inference and leaves the gap unresolved.
+- **Multiple listed countries.** A regularised multinomial allocation model learns country effects and phase-specific adjustments to the relationship between listed sites and enrolment share within one disease. Each trial carries equal weight. Its allocations are whole counts that sum to the actual trial total. Older reported trials fit the model, an intermediate period provides split-conformal country ranges, and newer reported trials test it. The ranges target 90% simultaneous coverage across the countries in a comparable trial.
+- **Release checks.** The multi-country test uses at least 24 training, 12 calibration and 12 held-out trials, plus a phase-level check on at least five held-out trials. Estimates require matching geography and study-size support, held-out interval coverage of at least 80%, and a positive one-sided 90% paired bootstrap lower bound for improvement over the stronger of equal-country and listed-site allocations. Those cutoffs are pilot rules. The dashboard shows when a cohort falls short.
+- **Selection effects.** Trial results are sponsor-reported. Publication of a country table can depend on phase, study age, sponsor and location. The tests use published results from the same registry, so agreement there may differ for unpublished trials. Registered site counts and removed countries reflect the available registry snapshot. The planner continues to use its existing measures.
+
+Refresh all bundled cohorts from the existing facility snapshot, or pass one or more supported disease codes:
+
+```powershell
+py -m py.enrolment --cause all --workers 4
+py -m py.enrolment_taxonomy
+```
+
+The importer writes a dated aggregate snapshot for each disease to `data/enrolment/` and records unavailable registry IDs. The classification command rebuilds the bundled MeSH 2026 catalog. The live registry-placement refresh and the country enrolment refresh run independently.
+
 ## Core measures
 
 The dashboard's Methods chapter sets out every measure and model in full, with formulas and a worked example on the selected disease and years.
@@ -204,6 +244,16 @@ The dashboard reports the alignment reached, the existing facilities and new sit
 - Facility names are free text. Name variants of one hospital are counted as separate facilities, and anonymised listings are excluded. A registry location also does not prove activation, enrolment or spare capacity; the facility layer is only a historical-activity signal.
 - Historical activity headroom is derived from registry listings within a window as long as the selected range, not activation or participants enrolled. Very short ranges (one or two years) give especially small, noisy proxies.
 - The planner does not model recruitment rates, regulatory timelines, competing trials or sponsor strategy, and cost scaling uses a whole-sector health price level, not quotes for a specific protocol.
+
+### Protocol cost evidence
+
+In **Resource plan → Protocol cost evidence**, select Alzheimer's disease and the CELIA protocol to inspect the first source-checked cost records. The panel keeps published rates, declared agreement values, reported payments, published benchmarks and redactions distinct. Original currency, pricing unit, publication date and source are recorded in `config/protocol_cost_evidence.yaml`. Publication dates identify the evidence. They do not rebase historical prices.
+
+- The Motol contract publishes **CZK 124,481 per participant** for scheduled main-study visits, including 20% overhead. At this original rate, 10 participants would cost **CZK 1,244,810 for those visits**. Start-up is redacted and the rate under the amendment is unverified. The displayed scenario is limited to this budget line. [Motol budget schedule](https://smlouvy.gov.cz/smlouva/soubor/31895831/KHL-076-2022.pdf#page=40)
+- The register lists agreement values for Motol and Hradec Králové. A register value can cover a different number of participants and a different scope. An amendment and the original agreement may report the same value. Agreement values are never added to a participant-rate scenario or used to estimate a participant rate. [Motol amendment](https://smlouvy.gov.cz/smlouva/30251848?backlink=wzhc2) · [Hradec Králové amendment](https://smlouvy.gov.cz/smlouva/30740084?backlink=9jpdf)
+- A new site's rate can be estimated only from comparable contracts for the same protocol and country. Comparable rates use the same schedule, cost item, unit, currency, tax and overhead treatment, and price year. The model fits a median on the log scale using older sites, calibrates an 80% prediction range on intermediate sites, and checks it against newer sites. The pilot requires at least five distinct sites in each date group, at least 80% coverage on the held-out sites, and median absolute percentage error of at most 20%. CELIA currently has too little comparable evidence for this estimate. Adding evidence for a new country would let that country be evaluated using its own rates.
+
+This evidence panel is independent of the resource allocation calculation. To calculate a complete operational budget, use a current protocol activity schedule, prices for each required item, and verified coverage of both site costs and central costs.
 
 ## Live data behaviour
 

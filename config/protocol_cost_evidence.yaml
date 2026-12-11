@@ -1,0 +1,55 @@
+# Manually checked public evidence. Monetary figures are retained in source currency.
+# A comparison group is only assigned to matching schedule, overhead, tax, and price-year scopes.
+studies:
+  - nct_id: NCT05399888
+    protocol_id: 247AD201
+    cause_code: ALZH
+    title: CELIA · Phase II early Alzheimer’s disease
+    costs:
+      - id: motol-scheduled-visits-2023
+        site: Motol University Hospital, Prague
+        site_id: "CZE:ICO:00064203"
+        country: CZE
+        component: Scheduled main-study visits
+        unit: per_participant
+        kind: contracted_rate
+        amount: "124481"
+        currency: CZK
+        source_date: 2023-09-21
+        source: https://smlouvy.gov.cz/smlouva/soubor/31895831/KHL-076-2022.pdf#page=40
+        note: Original published rate includes 20% overhead. Conditional visits and the separate substudy are outside this line. Current rate under the amendment is unverified.
+      - id: motol-start-up-2023
+        site: Motol University Hospital, Prague
+        site_id: "CZE:ICO:00064203"
+        country: CZE
+        component: Site start-up
+        unit: per_site
+        kind: redacted
+        currency: CZK
+        source_date: 2023-09-21
+        source: https://smlouvy.gov.cz/smlouva/soubor/31895831/KHL-076-2022.pdf#page=42
+        note: The agreement identifies a one-time start-up fee and redacts the amount.
+      - id: motol-contract-value-2024
+        site: Motol University Hospital, Prague
+        site_id: "CZE:ICO:00064203"
+        country: CZE
+        component: Registered agreement value
+        unit: per_agreement
+        kind: contract_value
+        amount: "1208620"
+        currency: CZK
+        source_date: 2024-09-24
+        source: https://smlouvy.gov.cz/smlouva/30251848?backlink=wzhc2
+        note: Amendment 1 register value, excluding VAT. The original agreement states the same estimated value. Count it once.
+      - id: hradec-contract-value-2024
+        site: University Hospital Hradec Králové
+        site_id: "CZE:ICO:00179906"
+        country: CZE
+        component: Registered agreement value
+        unit: per_agreement
+        kind: contract_value
+        amount: "7140379"
+        currency: CZK
+        source_date: 2024-10-30
+        source: https://smlouvy.gov.cz/smlouva/30740084?backlink=9jpdf
+        note: Amendment 1 register value, excluding VAT. The register does not establish the per-participant rate or participant count.

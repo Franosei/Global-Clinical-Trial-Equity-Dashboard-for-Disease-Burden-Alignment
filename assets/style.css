@@ -146,6 +146,13 @@ body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(
 .planner-check label, .planner-field .choice label { font-family: var(--sans); font-size: 12px; color: var(--ink2); }
 .planner-field .choice label { margin-right: 12px; }
 
+.protocol-cost-controls { grid-template-columns: 2fr 1fr 1fr; }
+.protocol-cost-scroll { overflow-x: auto; }
+.protocol-cost-table { width: 100%; border-collapse: collapse; text-align: left; }
+.protocol-cost-table th, .protocol-cost-table td { padding: 8px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+.protocol-cost-table td small { display: block; margin-top: 4px; }
+@media (max-width: 760px) { .protocol-cost-controls { grid-template-columns: minmax(0, 1fr); } }
+
 .sensitivity { display: flex; flex-direction: column; }
 .sens-row { display: grid; grid-template-columns: 1.6fr .8fr .8fr 1.2fr; gap: 8px; padding: 9px 0; border-bottom: 1px solid var(--grid);
   font-family: var(--mono); font-size: 11px; color: var(--ink2); }
@@ -170,6 +177,27 @@ body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(
 .provenance > div { display: grid; grid-template-columns: 1fr 1.4fr; gap: 2px 16px; padding: 10px 0; border-bottom: 1px solid var(--grid); font-size: 12px; }
 .provenance b { font-weight: 600; }
 .provenance small { grid-column: 2; color: var(--ink2); font-size: 11px; }
+
+.enrolment-classification { background: var(--card); border: 1px solid var(--line);
+  border-radius: 8px; margin-bottom: 16px; max-width: 640px; }
+.enrolment-classification label { margin-bottom: 6px; }
+.enrolment-classification small { display: block; margin-top: 6px; color: var(--ink2); }
+
+/* Evidence roadmap: distinguishes reproducible public signals from gated evidence layers. */
+.evidence-roadmap { padding-bottom: 18px; }
+.roadmap-intro { max-width: 100ch; margin: 8px 0 14px; color: var(--ink2); font-size: 13px; }
+.roadmap-table { border-top: 1px solid var(--ink); }
+.roadmap-row { display: grid; grid-template-columns: .7fr 1fr 1.1fr 1.65fr .85fr; gap: 0 18px;
+  padding: 13px 0; border-bottom: 1px solid var(--grid); align-items: start; font-size: 12px; }
+.roadmap-head { padding: 8px 0; font-family: var(--mono); font-size: 9px; text-transform: uppercase;
+  letter-spacing: .06em; color: var(--ink2); }
+.roadmap-domain { font-weight: 600; }
+.roadmap-row small { display: block; margin-top: 5px; color: var(--ink2); line-height: 1.45; }
+.roadmap-status { width: fit-content; padding: 3px 7px; border: 1px solid var(--rule); border-radius: 999px;
+  font: 500 9px var(--mono); line-height: 1.35; color: var(--ink2); background: var(--paper); }
+.roadmap-gate { margin-top: 14px; padding: 11px 13px; border-left: 3px solid var(--vermilion);
+  background: var(--paper); color: var(--ink2); font-size: 12px; }
+.roadmap-gate b { color: var(--ink); }
 
 /* ---------------------------------------------------------------- methods */
 .methods-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 0 40px; align-items: start; }
@@ -232,6 +260,15 @@ body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(
   .chapters { gap: 0 16px; overflow-x: auto; flex-wrap: nowrap; }
   .chapter { font-size: 13px !important; }
   .fig, .aside, .table-block, .methods-section { padding: 14px 14px 8px; }
+  .roadmap-head { display: none; }
+  .roadmap-row { grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 14px 0; }
+  .roadmap-row > div::before { display: block; margin-bottom: 2px; font: 500 9px var(--mono); color: var(--faint);
+    text-transform: uppercase; letter-spacing: .06em; }
+  .roadmap-row > div:nth-child(1)::before { content: 'Domain'; }
+  .roadmap-row > div:nth-child(2)::before { content: 'Current methodology'; }
+  .roadmap-row > div:nth-child(3)::before { content: 'Recommended enhancement'; }
+  .roadmap-row > div:nth-child(4)::before { content: 'Validated evidence needed'; }
+  .roadmap-row > div:nth-child(5)::before { content: 'Readiness'; }
 }
 
 /* Dropdown rows. Dash renders long option lists virtually, with these classes. */

@@ -7,6 +7,7 @@ from ClinicalTrials.gov.
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import datetime, timezone
 from functools import lru_cache
 import os
@@ -27,6 +28,9 @@ from py.analytics import (
     sites_to_parity,
     theil_index,
 )
+from py.enrolment import read_snapshot as read_enrolment, snapshot_path as enrolment_path
+from py.enrolment_model import analyse as analyse_enrolment
+from py.enrolment_taxonomy import UNAVAILABLE, UNSPECIFIED, classifications, taxonomy, taxonomy_stamp
 from py.global_health_sources import DISEASE_GROUPS, DISEASE_PATTERNS
 from py.indices import scope_for_years
 from py.live import read_status, refresh
@@ -39,6 +43,14 @@ from py.planner import (
     new_site_capacity,
     optimise_plan,
     research_cities,
+)
+from py.protocol_costs import (
+    EVIDENCE_KINDS,
+    UNITS,
+    comparable_site_rates,
+    estimate_rate,
+    load_protocol_costs,
+    scheduled_visit_scenario,
 )
 
 
@@ -345,6 +357,128 @@ def planner_controls() -> html.Div:
     ], className="planner-controls")
 
 
+@lru_cache(maxsize=1)
+def _protocol_cost_studies():
+    return load_protocol_costs()
+
+
+def protocol_cost_panel() -> html.Section:
+    countries = _resources(_snapshot_token()).sort_values("country_name")
+    options = [{"label": row.country_name, "value": row.country_iso3} for row in countries.itertuples()]
+    return html.Section([
+        html.Div(html.H3("Protocol cost evidence"), className="fig-head"),
+        html.P("Published contract rates, contract values and gaps for the selected protocol.",
+               className="chapter-intro"),
+        html.Div([
+            html.Div([
+                html.Label("Protocol", htmlFor="protocol-cost-study"),
+                dcc.Dropdown(id="protocol-cost-study", placeholder="Select a study", clearable=False),
+            ], className="planner-field"),
+            html.Div([
+                html.Label("Country", htmlFor="protocol-cost-country"),
+                dcc.Dropdown(id="protocol-cost-country", options=options, value="CZE", clearable=False),
+            ], className="planner-field"),
+            html.Div([
+                html.Label("Participants per site", htmlFor="protocol-cost-participants"),
+                dcc.Input(id="protocol-cost-participants", type="number", min=1, step=1, debounce=True,
+                          placeholder="e.g. 10", className="money-input"),
+            ], className="planner-field"),
+        ], className="planner-controls protocol-cost-controls"),
+        html.Div(id="protocol-cost-evidence", className="narrative", role="status"),
+    ], className="table-block")
+
+
+@callback(
+    Output("protocol-cost-study", "options"), Output("protocol-cost-study", "value"),
+    Input("cause", "value"), State("protocol-cost-study", "value"),
+)
+def select_cost_protocol(cause_code, current):
+    options = [
+        {"label": f"{study.title} ({study.nct_id})", "value": study.nct_id}
+        for study in _protocol_cost_studies() if study.cause_code == cause_code
+    ]
+    if not options:
+        return [], None
+    return options, current if any(option["value"] == current for option in options) else options[0]["value"]
+
+
+def _recorded_money(currency: str, value) -> str:
+    text = f"{value:,.2f}"
+    return f"{currency} {text.removesuffix('.00')}"
+
+
+@callback(
+    Output("protocol-cost-evidence", "children"),
+    Input("protocol-cost-study", "value"), Input("protocol-cost-country", "value"),
+    Input("protocol-cost-participants", "value"),
+)
+def render_protocol_costs(nct_id, country, participants):
+    study = next((item for item in _protocol_cost_studies() if item.nct_id == nct_id), None)
+    if study is None:
+        return html.P("No protocol cost evidence for this disease. Select Alzheimer’s disease and dementias to view CELIA.")
+    lines = [line for line in study.costs if line.country == country]
+    registry = html.A(f"{study.nct_id} · Protocol {study.protocol_id}",
+                      href=f"https://clinicaltrials.gov/study/{study.nct_id}", target="_blank", rel="noopener")
+    if not lines:
+        return [html.P(registry), html.P("No source-checked cost records for this protocol in the selected country.")]
+
+    evidence = []
+    scenarios = []
+    valid_participants = (
+        type(participants) is int and participants >= 1
+        or isinstance(participants, float) and participants.is_integer() and participants >= 1
+    )
+    for line in lines:
+        amount = "Unavailable" if line.amount is None else _recorded_money(line.currency, line.amount)
+        evidence.append(html.Tr([
+            html.Td(line.site), html.Td(line.component),
+            html.Td([amount, html.Small(UNITS[line.unit])]),
+            html.Td([EVIDENCE_KINDS[line.kind], html.Small(line.note)]),
+            html.Td(html.A(line.source_date.isoformat(), href=line.source, target="_blank", rel="noopener")),
+        ]))
+        if valid_participants and line.kind == "contracted_rate" and line.unit == "per_participant":
+            partial = scheduled_visit_scenario(line, int(participants))
+            scenarios.append(html.Li([
+                html.B(_recorded_money(line.currency, partial)),
+                f" for {int(participants):,} participants at {line.site}, using the published "
+                f"{line.source_date.year} rate for {line.component.lower()}.",
+            ]))
+
+    items = [
+        html.P(registry),
+        html.Div(html.Table([
+            html.Thead(html.Tr([html.Th(label, scope="col") for label in ("Site", "Cost item", "Amount", "Evidence", "Source date")])),
+            html.Tbody(evidence),
+        ], className="protocol-cost-table"), className="protocol-cost-scroll"),
+    ]
+    if scenarios:
+        items.extend([
+            html.H4("Partial cost scenario at the source site"),
+            html.Ul(scenarios),
+            html.P("The scenario covers the listed participant rate. Site start-up and other unpriced items remain unresolved."),
+        ])
+
+    estimates = []
+    for group in comparable_site_rates(study, country):
+        line = group[0]
+        estimate = estimate_rate(group)
+        detail = estimate.status
+        if estimate.rate is not None and estimate.interval is not None:
+            lo, hi = (_recorded_money(line.currency, value) for value in estimate.interval)
+            detail = (f"{_recorded_money(line.currency, estimate.rate)} {UNITS[line.unit]}, "
+                      f"{line.price_year} prices. Modelled 80% range {lo} to {hi}.")
+        if estimate.coverage is not None and estimate.median_percent_error is not None:
+            detail += (f" Held-out coverage {estimate.coverage:.0%} across {estimate.held_out} sites. "
+                       f"Median absolute percentage error {estimate.median_percent_error:.1%}.")
+        estimates.append(html.Li(f"{line.component} · {len(group)} comparable records. {detail}"))
+    items.append(html.H4("Estimate for another site"))
+    if estimates:
+        items.append(html.Ul(estimates))
+    else:
+        items.append(html.P("Withheld pending comparable site rates for the same protocol, country and cost scope."))
+    return items
+
+
 METHOD_PARAMS = {
     "lookback": FORECAST_LOOKBACK, "horizon": FORECAST_HORIZON, "forecast_draws": 1000,
     "sim_draws": SIMULATION_DRAWS, "seed": 42, "recency": RECENCY_WINDOWS,
@@ -364,6 +498,242 @@ def methods_tab_content() -> html.Div:
         dcc.Loading(dcc.Markdown(id="methods-example", mathjax=True, className="methods-md"), type="dot"),
     ], id="worked-example", className="methods-section")
     return html.Div([contents, html.Div(blocks + [example], className="methods-body")], className="methods-layout")
+
+
+def evidence_roadmap_content() -> html.Section:
+    """High-level pathway from public-data signals to decision-grade evidence."""
+    rows = [
+        (
+            "Trial participation",
+            "Registered study-country activity",
+            "Actual participant enrolment by country",
+            "Sponsor CTMS/EDC or verified study results with geography",
+            "Public results pilot",
+            "The Enrolment chapter shows reconciled counts and estimates where the model passes validation.",
+        ),
+        (
+            "Site capability",
+            "Historical facility listings",
+            "Verified recruitment and operational capacity",
+            "Site qualification plus activation, screening, enrolment, retention and quality metrics",
+            "External validation required",
+            "Past registry activity is a discovery signal, not measured spare capacity.",
+        ),
+        (
+            "Clinical specificity",
+            "Broad disease classification",
+            "Disease subtype, stage and severity",
+            "Eligibility and condition text mapped to controlled clinical terminology, then clinician-reviewed",
+            "Registry classifications available",
+            "The Enrolment filter shows narrower MeSH terms and explicit stage or severity labels from registered conditions.",
+        ),
+        (
+            "Patient need",
+            "WHO DALYs",
+            "Incidence, prevalence and protocol-eligible population",
+            "WHO and disease-specific surveillance; licensed burden estimates; protocol-specific eligibility funnel",
+            "Public data partly available",
+            "Eligible population is not prevalence: apply age, biomarker, severity, treatment and access criteria.",
+        ),
+        (
+            "Representation",
+            "Country-level equity",
+            "Within-country and demographic representation",
+            "Geocoded participant aggregates linked to appropriate population benchmarks and privacy controls",
+            "External participant data required",
+            "Compare like with like by disease, geography, age, sex and reporting period; suppress small cells.",
+        ),
+        (
+            "Economics",
+            "Estimated site costs and price-level scaling",
+            "Protocol- and country-specific actual costs",
+            "Approved budgets, contracts, invoices and finance-coded actuals with a common cost taxonomy",
+            "Public contract evidence available for CELIA",
+            "For budget decisions, reconcile historical contract evidence to current approved inputs and paid invoices.",
+        ),
+    ]
+
+    header = html.Div([
+        html.Div("Domain"), html.Div("Current methodology"), html.Div("Recommended enhancement"),
+        html.Div("Validated evidence needed"), html.Div("Readiness"),
+    ], className="roadmap-row roadmap-head")
+    body = []
+    for domain, current, enhancement, evidence, readiness, guardrail in rows:
+        body.append(html.Div([
+            html.Div(domain, className="roadmap-domain"),
+            html.Div(current),
+            html.Div(enhancement),
+            html.Div([html.Span(evidence), html.Small(guardrail)]),
+            html.Div(readiness, className="roadmap-status"),
+        ], className="roadmap-row"))
+
+    return html.Section([
+        html.Div([
+            html.Span("Evidence roadmap", className="fig-no"),
+            html.H3("Advance the platform in evidence-gated stages"),
+        ], className="fig-head"),
+        html.P(
+            "The current public-data model remains the reproducible screening layer. Enhanced measures are "
+            "introduced only when their required evidence is available and validated; missing inputs remain "
+            "explicit rather than being estimated from a weaker proxy.",
+            className="roadmap-intro",
+        ),
+        html.Div([header] + body, className="roadmap-table"),
+        html.Div([
+            html.B("Minimum validation gate. "),
+            html.Span(
+                "Record source owner, cohort definition, geography, observation period, refresh date, "
+                "completeness, transformation logic and independent domain review before a new measure can "
+                "influence prioritisation. Until then it is labelled contextual or experimental."
+            ),
+        ], className="roadmap-gate"),
+    ], className="table-block evidence-roadmap")
+
+
+def enrolment_tab_content() -> list:
+    return [
+        html.P(
+            "Country counts come from posted ClinicalTrials.gov results. Estimates use the same disease, "
+            "trial phase and geography, and appear only where comparable reported trials support them.",
+            className="chapter-intro",
+        ),
+        html.Div([
+            html.Label("Clinical classification", htmlFor="enrolment-class"),
+            dcc.Dropdown(
+                id="enrolment-class", value="all", clearable=False,
+                options=[{"label": "All trials for the selected disease", "value": "all"}],
+            ),
+            html.Small(
+                "Classification describes the trial’s registered focus. A trial can carry several labels. "
+                "The filter lists studies across all years. Country counts cover all participants in the selected trials."
+            ),
+        ], className="instrument enrolment-classification"),
+        html.P(id="enrolment-status", className="chapter-intro", role="status"),
+        html.Section([
+            ledger_item("Studies checked", "enrolment-checked"),
+            ledger_item("With reported country counts", "enrolment-observed"),
+            ledger_item("With model estimates", "enrolment-estimated"),
+            ledger_item("Country counts unresolved", "enrolment-unresolved"),
+        ], className="ledger ledger-4"),
+        html.Section([
+            html.Div(html.H3("Participants by country"), className="fig-head"),
+            dash_table.DataTable(
+                id="enrolment-countries", page_size=12, filter_action="native", sort_action="native",
+                export_format="csv", **TABLE_STYLE,
+            ),
+        ], className="table-block"),
+        html.Div([
+            html.Section([
+                html.H3("How the model performed", className="aside-title"),
+                html.Div(id="enrolment-validation", className="narrative"),
+            ], className="aside"),
+            html.Section([
+                html.H3("Inspect a study", className="aside-title"),
+                dcc.Dropdown(id="enrolment-study", placeholder="Search by NCT ID", clearable=True),
+                html.Div(id="enrolment-study-details", className="chapter-note"),
+                dash_table.DataTable(id="enrolment-study-countries", page_size=8, **TABLE_STYLE),
+            ], className="aside"),
+        ], className="spread spread-1-1"),
+    ]
+
+
+@lru_cache(maxsize=3)
+def _enrolment_source(cause_code: str, _mtime: int, _taxonomy_mtime: int) -> dict:
+    snapshot = read_enrolment(cause_code)
+    narrower = taxonomy().get(cause_code, frozenset())
+    for row in snapshot["records"]:
+        row["classifications"] = classifications(cause_code, row, narrower)
+    snapshot["classification_counts"] = dict(Counter(
+        term for row in snapshot["records"] if row["interventional"] for term in row["classifications"]
+    ))
+    return snapshot
+
+
+@lru_cache(maxsize=4)
+def _enrolment_analysis(cause_code: str, mtime: int, taxonomy_mtime: int, selected_class: str) -> tuple[dict, list, dict]:
+    snapshot = _enrolment_source(cause_code, mtime, taxonomy_mtime)
+    if selected_class != "all":
+        snapshot = {
+            **snapshot,
+            "records": [row for row in snapshot["records"] if selected_class in row["classifications"]],
+            "missing_from_api": [],
+        }
+    rows, report = analyse_enrolment(snapshot)
+    return snapshot, rows, report
+
+
+def _enrolment_snapshot(cause_code: str, selected_class: str | None = None) -> tuple[dict, list, dict] | None:
+    if cause_code not in DISEASE_PATTERNS:
+        return None
+    try:
+        mtime = enrolment_path(cause_code).stat().st_mtime_ns
+    except FileNotFoundError:
+        return None
+    mesh_mtime = taxonomy_stamp()
+    source = _enrolment_source(cause_code, mtime, mesh_mtime)
+    selected_class = selected_class if selected_class in source["classification_counts"] else "all"
+    return _enrolment_analysis(cause_code, mtime, mesh_mtime, selected_class)
+
+
+def _enrolment_table(rows: list[dict], headers: tuple[str, ...]) -> tuple[list, list]:
+    columns = [
+        {"name": header, "id": header, "type": "text" if header == "Country" else "numeric"}
+        for header in headers
+    ]
+    return rows, columns
+
+
+def _enrolment_validation(report: dict, rows: list) -> list:
+    checked = sum(row["decision"] == "Reported and reconciled" for row in rows)
+    eligible = sum(bool(row["actual"] and row["interventional"]) for row in rows)
+    parts = [
+        html.P(f"{checked:,} of {eligible:,} studies with a positive actual total in this selection "
+               "have country counts that reconcile to that total."),
+        html.P(f"Multi-country model: {report['state']}. "
+               f"{report['eligible_reported']} comparable reported trials were available. "
+               f"{report['training']} used for fitting, {report['calibration']} of "
+               f"{report['calibration_available']} for interval calibration, and {report['test']} of "
+               f"{report['test_available']} for later testing."),
+    ]
+    if report["model_error"] is not None:
+        parts.append(html.P(
+            f"Average held-out allocation error: {report['model_error']:.1%} for the model, "
+            f"{report['site_error']:.1%} when split by listed sites, and {report['equal_error']:.1%} "
+            f"for an equal split. Lower is better. The trial-wide 90% target bands contained every "
+            f"country count in {report['coverage']:.0%} of tested trials."
+        ))
+        phase_rows = [
+            html.Li(f"Phase {phase}: {result['trials']} tested, {result['coverage']:.0%} interval coverage, "
+                    f"{'passed' if result['passes'] and report['state'] == 'Estimation enabled' else 'withheld'}.")
+            for phase, result in report["phase_test"].items()
+        ]
+        parts.append(html.Ul(phase_rows))
+    single = report["single_country"]
+    country_checks = [
+        html.Li(f"{iso}: {check['matched']}/{check['tested']} later trials matched. "
+                f"Lower agreement bound {check['lower']:.1%}. "
+                + (f"Supported phases: {', '.join(check['phases'])}."
+                   if check["phases"] else "No phase passed its agreement check."))
+        for iso, check in sorted(single.items()) if check["passes"]
+    ]
+    bases = Counter(row["estimate_basis"] for row in rows if row["estimate_basis"])
+    parts.append(html.P(
+        f"Single-country inference filled {bases['Single listed country']:,} studies in this selection. "
+        f"The multi-country model filled {bases['Multi-country model']:,}."
+    ))
+    if country_checks:
+        parts.append(html.Details([html.Summary("Single-country validation results"), html.Ul(country_checks)]))
+    skipped = Counter(row["decision"] for row in rows if not row["observed"] and not row["estimates"])
+    if skipped:
+        parts.append(html.Details([
+            html.Summary("Why study counts are unresolved"),
+            html.Ul([html.Li(f"{reason}: {total:,}") for reason, total in skipped.most_common()]),
+        ]))
+    parts.append(html.P(
+        "Trials that publish a country breakdown may differ from trials that leave it blank. "
+        "The country table covers the available study results and model estimates in this snapshot."
+    ))
+    return parts
 
 
 # The disease menu is grouped: a disabled heading row precedes each group.
@@ -479,13 +849,16 @@ app.layout = html.Div(
                     html.Div(id="plan-excluded", className="plan-excluded"),
                 ], className="table-block"),
                 html.Div(id="plan-method", className="chapter-note"),
+                protocol_cost_panel(),
             ]),
+            chapter("Enrolment", "enrolment", enrolment_tab_content()),
             chapter("Methods", "methods", [methods_tab_content()]),
             chapter("Data & sources", "quality", [
                 html.Div([
                     html.Section([html.Div("Coverage", className="aside-title"), html.Div(id="quality-summary", className="quality-grid")], className="aside"),
                     html.Section([html.Div("Provenance", className="aside-title"), html.Div(id="provenance", className="provenance")], className="aside"),
                 ], className="spread spread-1-1"),
+                evidence_roadmap_content(),
                 html.Section([
                     html.Div([html.Span("Table", className="fig-no"), html.H3("Country-level analytical table")], className="fig-head"),
                     dash_table.DataTable(id="country-table", page_size=15, filter_action="native", sort_action="native", export_format="csv", **TABLE_STYLE),
@@ -499,6 +872,128 @@ app.layout = html.Div(
     ],
     className="atlas",
 )
+
+
+@callback(
+    Output("enrolment-class", "options"),
+    Output("enrolment-class", "value"),
+    Input("cause", "value"), Input("snapshot-poll", "n_intervals"),
+    State("enrolment-class", "value"),
+)
+def enrolment_class_options(cause_code, _ticks, selected):
+    default = [{"label": "All trials for the selected disease", "value": "all"}]
+    if cause_code not in DISEASE_PATTERNS:
+        return default, "all"
+    try:
+        source = _enrolment_source(cause_code, enrolment_path(cause_code).stat().st_mtime_ns, taxonomy_stamp())
+    except FileNotFoundError:
+        return default, "all"
+    counts = source["classification_counts"]
+    order = sorted(counts, key=lambda label: (label in (UNAVAILABLE, UNSPECIFIED), -counts[label], label))
+    options = [{"label": f"{label} ({counts[label]:,} trials)", "value": label} for label in order]
+    return default + options, selected if selected in counts else "all"
+
+
+@callback(
+    Output("enrolment-status", "children"),
+    Output("enrolment-checked", "children"),
+    Output("enrolment-observed", "children"),
+    Output("enrolment-estimated", "children"),
+    Output("enrolment-unresolved", "children"),
+    Output("enrolment-countries", "data"),
+    Output("enrolment-countries", "columns"),
+    Output("enrolment-validation", "children"),
+    Output("enrolment-study", "options"),
+    Output("enrolment-study", "value"),
+    Input("cause", "value"), Input("years", "value"), Input("snapshot-poll", "n_intervals"),
+    Input("enrolment-class", "value"),
+    State("enrolment-study", "value"),
+)
+def render_enrolment(cause_code, years, _ticks, selected_class, chosen):
+    loaded = _enrolment_snapshot(cause_code, selected_class)
+    if loaded is None:
+        message = "No enrolment snapshot is available for the selected disease."
+        return message, "—", "—", "—", "—", [], [], [], [], None
+    snapshot, records, report = loaded
+    start, end = sorted(years)
+    selected = [row for row in records if start <= row["year"] <= end]
+    unavailable = sum(start <= row["year"] <= end for row in snapshot["missing_from_api"])
+    country_rows = {}
+    names = _resources(_snapshot_token()).set_index("country_iso3")["country_name"]
+    trials = []
+    resolved = 0
+    estimated = 0
+    headers = ("Country", "Reported participants", "Estimated participants", "Listed studies without country counts")
+    for row in selected:
+        observed, estimates = row["observed"], row["estimates"]
+        resolved += bool(observed)
+        estimated += bool(estimates)
+        if observed or estimates:
+            trial_status = "reported" if observed else row["estimate_basis"]
+            trials.append({"label": f"{row['nct_id']} · {row['year']} · {trial_status}", "value": row["nct_id"]})
+        for iso in set(row["sites"]) | set(observed) | set(estimates):
+            country = country_rows.setdefault(iso, dict(zip(headers, (f"{names.get(iso, iso)} ({iso})", None, None, 0))))
+            if iso in observed:
+                country[headers[1]] = (country[headers[1]] or 0) + observed[iso]
+            if iso in estimates:
+                country[headers[2]] = (country[headers[2]] or 0) + estimates[iso][0]
+            if iso in row["sites"] and not observed and not estimates:
+                country[headers[3]] += 1
+    table = sorted(country_rows.values(), key=lambda row: (-(row[headers[1]] or 0), row["Country"]))
+    data, columns = _enrolment_table(table, headers)
+    stamp = snapshot["source_timestamp"] or snapshot["fetched_at"]
+    status = (
+        f"ClinicalTrials.gov snapshot dated {stamp[:10]}. Years refer to the Atlas study cohort. "
+        "Reported counts reconcile to actual study totals. Blank cells mean no counts of that type were available."
+    )
+    if unavailable:
+        status += f" Registry records were unavailable for {unavailable:,} selected study IDs."
+    if selected_class in snapshot["classification_counts"]:
+        status += " Enrolment estimates use validation within this classification."
+    return (
+        status, f"{len(selected):,}", f"{resolved:,}", f"{estimated:,}",
+        f"{len(selected) + unavailable - resolved - estimated:,}", data, columns,
+        _enrolment_validation(report, selected), sorted(trials, key=lambda item: item["value"]),
+        chosen if any(trial["value"] == chosen for trial in trials) else None,
+    )
+
+
+@callback(
+    Output("enrolment-study-details", "children"),
+    Output("enrolment-study-countries", "data"),
+    Output("enrolment-study-countries", "columns"),
+    Input("enrolment-study", "value"), Input("cause", "value"),
+    Input("enrolment-class", "value"),
+)
+def render_enrolment_study(nct_id, cause_code, selected_class):
+    loaded = _enrolment_snapshot(cause_code, selected_class) if nct_id else None
+    row = next((study for study in loaded[1] if study["nct_id"] == nct_id), None) if loaded else None
+    if not row or not (row["observed"] or row["estimates"]):
+        return "", [], []
+    source = html.A(nct_id, href=f"https://clinicaltrials.gov/study/{nct_id}?tab=results")
+    if row["observed"]:
+        headers = ("Country", "Reported participants")
+        records = [dict(zip(headers, (iso, count))) for iso, count in sorted(row["observed"].items())]
+    elif row["estimate_basis"] == "Single listed country":
+        headers = ("Country", "Estimated participants")
+        records = [dict(zip(headers, (iso, values[0]))) for iso, values in row["estimates"].items()]
+    else:
+        headers = ("Country", "Estimated participants", "Lower", "Upper")
+        records = [dict(zip(headers, (iso, *values))) for iso, values in sorted(row["estimates"].items())]
+    details = [source, f" · Phase {row['phase']} · Actual study total {row['actual']:,}"]
+    if row["estimate_basis"] == "Multi-country model":
+        details.append(" · Country ranges target 90% simultaneous coverage within a comparable trial.")
+    elif row["estimate_basis"] == "Single listed country":
+        details.append(" · Inferred from the only listed country and the reconciled validation cohort.")
+    details.append(html.P("Clinical classification: " + ", ".join(row["classifications"])))
+    if row.get("registered_conditions"):
+        details.append(html.Details([
+            html.Summary("Registered conditions"),
+            html.Ul([html.Li(term) for term in row["registered_conditions"]]),
+        ]))
+    data, columns = _enrolment_table(records, headers)
+    return details, data, columns
+
 
 @callback(
     Output("snapshot-token", "data"),
