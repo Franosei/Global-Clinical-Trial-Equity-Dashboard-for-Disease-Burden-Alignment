@@ -106,19 +106,18 @@ Each $x_c$ assumes no other country changes, so these figures must not be added 
 The gold export file also carries a burden-weighted Gini coefficient of ER per period, which is not shown in the dashboard.
 """),
         ("forecast", "4. Forecast model", rf"""
-**Target.** Annual global study–country activity for the selected disease, $Y_t = \sum_c s_{{c,t}}$. The forecast always uses the most recent complete years, independent of the year range selected at the top of the page, because a forecast should start from the latest information. The current (incomplete) year is excluded from fitting.
+**Target.** Annual global interventional study–country placements for the selected disease. Models use complete years through the latest covered year, independent of the dashboard's year filter. A zero is assigned only when the annual registry extract covers that year. A gap in coverage starts a new historical segment.
 
-**Candidate model.** A log-linear trend is fitted by ordinary least squares to the last {p['lookback']} complete years (at least 4 are required):
+**Candidate forecasts.** The last-year benchmark carries forward the latest count. The trend fits a line to $\ln(1+Y)$ over the most recent {p['lookback']} years. The context model fits a separate ridge regression for each of the next {p['horizon']} years. Its outcome is the change in $\ln(1+Y)$ between the forecast origin and target year. It uses up to 12 years of training pairs (or the trend lookback if longer), with at least eight usable pairs. Predictors are standardised on each training sample, and the origin values are clipped to that sample's ranges.
 
-$$\ln(1 + Y_t) = \alpha + \beta\,(t - t_0) + \varepsilon_t$$
+1. **Other-disease activity.** Annual change in log study–country placements across other tracked diseases. Study–country pairs are deduplicated and every trial also matched to the target disease is excluded.
+2. **Later-phase mix.** Share of the target disease's uniquely identified interventional studies with known phases that are phase II/III or later. This predictor requires at least ten known phases and at least half of the studies reporting a phase in that year. The model can use other-disease activity alone when phase support is sparse.
 
-$\beta$ is the average annual log growth rate; $e^{{\beta}} - 1$ is the implied annual growth. The $\log(1+\cdot)$ transform stabilises variance and keeps forecasts non-negative.
+**Validation.** Forecasts use outcomes and predictors up to each historical cutoff. Candidate weighted absolute percentage error (WAPE) is total absolute error divided by total observed placements. Each horizon uses up to eight recent target years and compares candidates on the same outcomes. The trend must beat the benchmark. The context model needs at least five comparable outcomes, at least 5% lower error than the better baseline, and error no higher than that baseline in the recent half. These errors describe performance on historical snapshots and are also used in model selection. [Rolling-origin validation](https://otexts.com/fpp3/tscv.html)
 
-**Governance and validation.** At successive historical cut-offs the candidate trend and a last-value forecast are both used to predict the next one to {p['horizon']} years. Their weighted absolute percentage error is computed from these rolling-origin predictions. The trend is used only when it beats the last-value benchmark; otherwise the last observed complete year is carried forward.
+**Prediction interval.** The 80% target range uses a finite-sample quantile of up to 12 earlier absolute log errors for the selection procedure. At each past cutoff, that procedure could only use model comparisons whose outcomes were already known. The band requires at least five errors and can fall short of its target when registry activity changes abruptly.
 
-**Prediction interval.** For each horizon, errors from the selected model's rolling-origin predictions are measured on the $\ln(1+Y)$ scale. The 10th and 90th percentiles are applied to the point forecast, producing an empirical 80% prediction interval. When fewer than five historical errors exist, an explicitly labelled in-sample residual fallback is used.
-
-**Assumptions and limits.** Historical errors are assumed informative about future registry activity. Structural changes in registration, pipelines or sponsor strategy can still invalidate the forecast. This remains a transparent forecast of registered study-country activity, not enrolment, approvals, recruitment or study success.
+**Evidence limits.** Other-disease activity and phase mix are predictors with possible associations, and the model estimates no causal effects. Historical backtests use a single current registry extract, so they can reflect late registrations or revisions. No consistent inputs are available here for funding shifts, sponsor pipelines, regulatory changes or recruitment shocks. The forecast's outcome is registry placements. Participant enrolment and operational feasibility require separate evidence.
 """),
         ("scenario", "5. Scenario lab: allocation rules and assumption sensitivity", rf"""
 The scenario lab adds $X$ placements to the current distribution under one of three rules, then recomputes every share and measure.
@@ -173,9 +172,10 @@ The planner stops when the budget is exhausted or when no action or round improv
 **6.5 Comparisons and outputs.**
 
 - *Baseline:* the same rule with no capacity reuse, so each placement opens a new site costing $(e + a)\,\pi_c/\pi_{{\text{{ref}}}}$. This represents planning "one site per placement".
-- *Spend frontier:* the greedy path run to three times the budget, plotting $A$ against cumulative spend for both plans.
+- *Spend frontier:* the greedy path run to three times the budget. Dots mark the actual results when each model is run at the selected budget.
 - *Saving for the same equity:* the baseline's spend minus the resource-aware plan's spend at the point its frontier first reaches the baseline's alignment.
 - *Sensitivity:* the plan recomputed with $e$ multiplied by 0.5, 1, 2 and 4. A plan that barely changes is robust to the new-site cost, which has no public benchmark.
+- *Joint stress test:* re-run the exploratory plan at 0.75, 1 and 1.5 times both costs and at 0%, 50% and 100% of the country-level historical headroom (rounded down). Budget and assumed new-site throughput are fixed. Cells show alignment gain relative to the historical baseline; hover for spend, placements and new sites.
 - *Facility assignment:* a country's proxy-reuse placements go first to facilities with the most historical-activity headroom, which keeps the number of sites involved as small as the data allow.
 - *Candidate cities:* for countries needing new sites, the cities with the most named facilities active in any tracked disease over the same recent window. A country with none is flagged, and its capital is shown on the map for reference only.
 """),
@@ -194,9 +194,9 @@ The planner stops when the budget is exhausted or when no action or round improv
 
 **Uncertainty that is quantified.**
 
-- The forecast's empirical 80% prediction interval from rolling-origin errors (with an explicitly labelled residual fallback when history is sparse).
+- The forecast's 80% target range from rolling-origin errors when enough observations are available.
 - The scenario lab's assumption-sensitivity range under its stated burden and placement perturbations.
-- The planner's sensitivity to the new-site cost.
+- The planner's sensitivity to both costs and usable historical headroom.
 
 **Uncertainty that is not.** Parameter uncertainty in the forecast, GHE estimate intervals, and capacity measurement error.
 """),
@@ -205,7 +205,7 @@ The planner stops when the budget is exhausted or when no action or round improv
 - Random procedures use fixed seeds.
 - Source timestamps and the WHO estimate years used are shown in the dashboard.
 - `python -m py.validation` checks the interventional-study scope, disease and WHO code coverage, unique keys, finite burden, share denominators and gold-layer provenance. Warnings remain until protocol costs are approved, the disease classifier has independent blinded clinical validation, and candidate-site feasibility is verified outside the registry.
-- The methods are implemented in `py/indices.py` (cohort and burden), `py/analytics.py` (measures, forecast, scenario lab) and `py/planner.py` (resource planner), with unit tests in `tests/` covering parity, integer allocation, alignment bounds, forecast intervals, capacity windows, cost scaling, the lookahead and year-range construction.
+- The methods are implemented in `py/indices.py` (cohort and burden), `py/analytics.py` (measures and scenario lab), `py/forecasting.py` (forecast) and `py/planner.py` (resource planner), with unit tests in `tests/`.
 
 The full pipeline is rebuilt with `py -m py.build`.
 """),

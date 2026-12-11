@@ -8,6 +8,7 @@ from ClinicalTrials.gov.
 from __future__ import annotations
 
 from collections import Counter
+from dataclasses import replace
 from datetime import datetime, timezone
 from functools import lru_cache
 import os
@@ -23,14 +24,16 @@ import yaml
 from py.analytics import (
     alignment_score,
     allocate_sites,
-    forecast_trial_sites,
     simulate_allocation,
     sites_to_parity,
     theil_index,
 )
+from py.approved_allocation import allocate_protocol, read_approved_plans
+from py.cms_research_payments import PATH as PAYMENT_PATH, read_snapshot as read_payment_snapshot
 from py.enrolment import read_snapshot as read_enrolment, snapshot_path as enrolment_path
 from py.enrolment_model import analyse as analyse_enrolment
 from py.enrolment_taxonomy import UNAVAILABLE, UNSPECIFIED, classifications, taxonomy, taxonomy_stamp
+from py.forecasting import MODELS, project_activity, registry_predictors
 from py.global_health_sources import DISEASE_GROUPS, DISEASE_PATTERNS
 from py.indices import scope_for_years
 from py.live import read_status, refresh
@@ -128,10 +131,6 @@ def _annual_cached(_token: str) -> pd.DataFrame:
     return frame.dropna(subset=["year"]).astype({"year": int})
 
 
-def _read_annual() -> pd.DataFrame:
-    return _annual_cached(_snapshot_token())
-
-
 @lru_cache(maxsize=2)
 def _who_cached(_token: str) -> pd.DataFrame:
     if not WHO_PATH.exists():
@@ -198,13 +197,113 @@ def ledger_item(label: str, value_id: str, detail_id: str | None = None, detail:
     ], className="ledger-item")
 
 
-def figure_block(number: int, title: str, caption: str, graph_id: str) -> html.Figure:
+def figure_block(number: int | None, title: str, caption: str, graph_id: str) -> html.Figure:
     """A chart panel: title, then how to read it, then the chart."""
+    heading = [html.Span(f"Fig. {number:02d}", className="fig-no")] if number is not None else []
     return html.Figure([
-        html.Div([html.Span(f"Fig. {number:02d}", className="fig-no"), html.H3(title)], className="fig-head"),
+        html.Div([*heading, html.H3(title)], className="fig-head"),
         html.Figcaption(caption),
         dcc.Loading(dcc.Graph(id=graph_id, config={"displayModeBar": False}), type="dot", color=VERMILION),
     ], className="fig")
+
+
+@lru_cache(maxsize=2)
+def _forecast_registry(_token: str) -> pd.DataFrame:
+    columns = ["nct_id", "cause_code", "year", "country_iso3", "phase"]
+    try:
+        return pd.read_parquet(
+            FACILITIES_PATH, columns=columns, filters=[("study_type", "==", "INTERVENTIONAL")],
+        ).drop_duplicates()
+    except (OSError, ValueError):
+        return pd.DataFrame(columns=columns)
+
+
+@lru_cache(maxsize=32)
+def _activity_forecast(token: str, cause_code: str):
+    context = registry_predictors(_forecast_registry(token), cause_code)
+    return project_activity(
+        _annual_cached(token), cause_code, context, last_complete=CURRENT_YEAR - 1,
+        horizon=FORECAST_HORIZON, lookback=FORECAST_LOOKBACK,
+    )
+
+
+@callback(
+    Output("forecast-chart", "figure"), Output("forecast-readout", "children"),
+    Output("forecast-validation", "figure"),
+    Input("cause", "value"), Input("snapshot-token", "data"),
+)
+def render_forecast(cause_code, token):
+    forecast = _activity_forecast(token, cause_code)
+    projection, validation = _base_figure(), _base_figure()
+    if forecast.future.empty:
+        return projection, html.P("At least four covered years are needed for a forecast."), validation
+    future = forecast.future
+    history = forecast.history.tail(max(12, FORECAST_LOOKBACK))
+    last_year, last_value = int(history.index[-1]), float(history.iloc[-1])
+    bridge = [last_year, *future["year"]]
+    if future["lower"].notna().any():
+        projection.add_trace(go.Scatter(
+            x=future["year"], y=future["upper"], mode="lines", line=dict(width=0),
+            hoverinfo="skip", showlegend=False,
+        ))
+        projection.add_trace(go.Scatter(
+            x=future["year"], y=future["lower"], mode="lines", fill="tonexty", fillcolor=PRUSSIAN_SOFT,
+            line=dict(width=0), name="80% target range", hoverinfo="skip",
+        ))
+    projection.add_trace(go.Scatter(
+        x=history.index, y=history, mode="lines+markers", name="Observed",
+        line=dict(color=INK, width=2), hovertemplate="%{y:,.0f} placements<extra>Observed</extra>",
+    ))
+    projection.add_trace(go.Scatter(
+        x=bridge, y=[last_value, *future["benchmark"]], mode="lines", name="Last-year benchmark",
+        line=dict(color=FAINT, width=1.5, dash="dot"), hovertemplate="%{y:,.0f}<extra>Benchmark</extra>",
+    ))
+    projection.add_trace(go.Scatter(
+        x=bridge, y=[last_value, *future["estimate"]], mode="lines+markers", name="Selected forecast",
+        line=dict(color=PRUSSIAN, width=2.5, dash="dash"), marker=dict(size=8),
+        customdata=["Observed cutoff", *future["model"]],
+        hovertemplate="%{y:,.0f} placements<br>%{customdata}<extra>Selected forecast</extra>",
+    ))
+    projection.update_layout(hovermode="x unified")
+    style_figure(projection, 390).update_xaxes(dtick=1).update_yaxes(title="Placements per year", rangemode="tozero")
+
+    for model, colour in zip(MODELS, (FAINT, INK2, PRUSSIAN)):
+        rows = forecast.comparison[forecast.comparison["model"].eq(model)].dropna(subset=["wape"])
+        if not rows.empty:
+            validation.add_trace(go.Bar(
+                x=[f"{lead} yr ahead" for lead in rows["horizon"]], y=rows["wape"], name=model,
+                marker=dict(color=colour), customdata=rows[["targets", "selected"]].to_numpy(),
+                text=["Selected" if value else "" for value in rows["selected"]], textposition="outside",
+                hovertemplate="%{y:.1%} weighted absolute error<br>%{customdata[0]} comparable targets<extra>%{fullData.name}</extra>",
+            ))
+    if not validation.data:
+        validation.add_annotation(text="Too few comparable outcomes for error rates", x=0.5, y=0.5,
+                                  xref="paper", yref="paper", showarrow=False)
+    style_figure(validation, 290).update_yaxes(tickformat=".0%", title="Weighted absolute error", rangemode="tozero")
+    validation.update_layout(barmode="group")
+
+    end = future.iloc[-1]
+    rows = []
+    for row in future.itertuples():
+        interval = f"{row.lower:,.0f}–{row.upper:,.0f}" if np.isfinite(row.lower) else "Insufficient history"
+        rows.append(html.Tr([
+            html.Th(str(row.year), scope="row"), html.Td(f"{row.estimate:,.0f}"), html.Td(interval), html.Td(row.model),
+        ]))
+    context_note = {
+        0: "Too little comparable registry history to fit the context model.",
+        1: "The context model uses other-disease activity. Later-phase share is omitted where coverage or variation is too low.",
+        2: "The context model uses other-disease activity and later-phase share where reporting coverage is sufficient.",
+    }[future["factors"].max()]
+    readout = [
+        html.Div(f"{end['estimate']:,.0f}", className="readout-big"),
+        html.P(f"study-country placements in {int(end['year'])}"),
+        html.Table([
+            html.Thead(html.Tr([html.Th(label, scope="col") for label in ("Year", "Forecast", "80% range", "Model")])),
+            html.Tbody(rows),
+        ], className="protocol-cost-table"),
+        html.P(context_note, className="chapter-note"),
+    ]
+    return projection, readout, validation
 
 
 def chapter(label: str, value: str, children: list) -> dcc.Tab:
@@ -367,8 +466,9 @@ def protocol_cost_panel() -> html.Section:
     options = [{"label": row.country_name, "value": row.country_iso3} for row in countries.itertuples()]
     return html.Section([
         html.Div(html.H3("Protocol cost evidence"), className="fig-head"),
-        html.P("Published contract rates, contract values and gaps for the selected protocol.",
+        html.P("Published contract evidence and reported research payments for the selected protocol.",
                className="chapter-intro"),
+        html.Div(id="protocol-cost-coverage", className="narrative"),
         html.Div([
             html.Div([
                 html.Label("Protocol", htmlFor="protocol-cost-study"),
@@ -388,18 +488,89 @@ def protocol_cost_panel() -> html.Section:
     ], className="table-block")
 
 
+@lru_cache(maxsize=2)
+def _payment_snapshot(_mtime):
+    return read_payment_snapshot()
+
+
+def payment_evidence():
+    try:
+        return _payment_snapshot(PAYMENT_PATH.stat().st_mtime_ns)
+    except FileNotFoundError:
+        return {"studies": {}, "sources": {}, "cohort_counts": {}}
+
+
 @callback(
     Output("protocol-cost-study", "options"), Output("protocol-cost-study", "value"),
-    Input("cause", "value"), State("protocol-cost-study", "value"),
+    Output("protocol-cost-coverage", "children"),
+    Input("cause", "value"), Input("snapshot-poll", "n_intervals"), State("protocol-cost-study", "value"),
 )
-def select_cost_protocol(cause_code, current):
-    options = [
+def select_cost_protocol(cause_code, _ticks, current):
+    contracts = [
         {"label": f"{study.title} ({study.nct_id})", "value": study.nct_id}
         for study in _protocol_cost_studies() if study.cause_code == cause_code
     ]
+    contract_ids = {row["value"] for row in contracts}
+    cms = payment_evidence()
+    matched = sorted(nct_id for nct_id, record in cms["studies"].items() if cause_code in record["causes"])
+    options = contracts + [
+        {"label": f"{nct_id} · U.S. research payments", "value": nct_id}
+        for nct_id in matched if nct_id not in contract_ids
+    ]
+    checked = cms["cohort_counts"].get(cause_code)
+    coverage = [
+        html.P(f"{len(contracts):,} protocols with checked public contracts for this disease."),
+    ]
+    if checked is not None:
+        years = sorted(cms["sources"])
+        coverage.append(html.P(
+            f"{len(matched):,} of {checked:,} U.S.-listed Atlas trials linked to reported payments "
+            f"in CMS payment years {years[0]}–{years[-1]}. Payment coverage differs from approved cost coverage."
+        ))
+        matched_counts = Counter(cause for record in cms["studies"].values() for cause in record["causes"])
+        diseases = sorted(cms["cohort_counts"], key=lambda cause: DISEASE_PATTERNS[cause][0])
+        coverage_rows = [
+            html.Tr([
+                html.Td(DISEASE_PATTERNS[cause][0]), html.Td(f"{cms['cohort_counts'][cause]:,}"),
+                html.Td(f"{matched_counts[cause]:,}"),
+            ])
+            for cause in diseases
+        ]
+        plotted = [cause for cause in diseases if cms["cohort_counts"][cause]]
+        counts = [(matched_counts[cause], cms["cohort_counts"][cause]) for cause in plotted]
+        chart = _base_figure()
+        chart.add_trace(go.Bar(
+            x=[matched_count / checked_count for matched_count, checked_count in counts],
+            y=[DISEASE_PATTERNS[cause][0] for cause in plotted], orientation="h", customdata=counts,
+            marker_color=[PRUSSIAN if cause == cause_code else "#9aafbf" for cause in plotted],
+            hovertemplate="%{y}<br>%{customdata[0]:,} of %{customdata[1]:,} linked (%{x:.1%})<extra></extra>",
+        ))
+        style_figure(chart, max(280, 84 + 22 * len(plotted))).update_xaxes(
+            title="Share of checked U.S.-listed trials linked to a payment record", tickformat=".0%", rangemode="tozero",
+        ).update_yaxes(autorange="reversed", showgrid=False, automargin=True)
+        coverage.append(html.Details([
+            html.Summary("U.S. research-payment coverage across diseases"),
+            dcc.Graph(figure=chart, config={"displayModeBar": False}),
+            html.Div(html.Table([
+                html.Thead(html.Tr([html.Th(label, scope="col") for label in ("Disease", "Studies checked", "Matched studies")])),
+                html.Tbody(coverage_rows),
+            ], className="protocol-cost-table"), className="protocol-cost-scroll"),
+        ]))
     if not options:
-        return [], None
-    return options, current if any(option["value"] == current for option in options) else options[0]["value"]
+        return [], None, coverage
+    value = current if any(option["value"] == current for option in options) else options[0]["value"]
+    return options, value, coverage
+
+
+@callback(
+    Output("protocol-cost-country", "value"),
+    Input("protocol-cost-study", "value"), State("protocol-cost-country", "value"),
+)
+def select_cost_country(nct_id, current):
+    countries = {line.country for study in _protocol_cost_studies() if study.nct_id == nct_id for line in study.costs}
+    if nct_id in payment_evidence()["studies"]:
+        countries.add("USA")
+    return current if current in countries or not countries else sorted(countries)[0]
 
 
 def _recorded_money(currency: str, value) -> str:
@@ -414,12 +585,28 @@ def _recorded_money(currency: str, value) -> str:
 )
 def render_protocol_costs(nct_id, country, participants):
     study = next((item for item in _protocol_cost_studies() if item.nct_id == nct_id), None)
-    if study is None:
-        return html.P("No protocol cost evidence for this disease. Select Alzheimer’s disease and dementias to view CELIA.")
-    lines = [line for line in study.costs if line.country == country]
-    registry = html.A(f"{study.nct_id} · Protocol {study.protocol_id}",
-                      href=f"https://clinicaltrials.gov/study/{study.nct_id}", target="_blank", rel="noopener")
+    cms = payment_evidence()
+    matched = cms["studies"].get(nct_id)
+    if study is None and matched is None:
+        return html.P("No matched public payment or contract records for this selection.")
+    registry = html.A(f"{nct_id} · Protocol {study.protocol_id}" if study else nct_id,
+                      href=f"https://clinicaltrials.gov/study/{nct_id}", target="_blank", rel="noopener")
+    lines = [line for line in study.costs if line.country == country] if study else []
+    payments = []
+    if matched and country == "USA":
+        payments = [
+            html.H4("Reported research payments to U.S. recipients"),
+            html.P("These records cover disclosed cash or equivalent payments linked by exact trial ID. They do not measure full study spend, which country incurred the expense, or the cost of activating a site."),
+            html.Ul([
+                html.Li([
+                    f"{year} · {_recorded_money('USD', cents / 100)} across {count:,} records · ",
+                    html.A("CMS source", href=cms["sources"][year]["dataset"], target="_blank", rel="noopener"),
+                ]) for year, (cents, count) in sorted(matched["payments"].items())
+            ]),
+        ]
     if not lines:
+        if payments:
+            return [html.P(registry), *payments, html.P("No checked contract rates for this protocol in the selected country.")]
         return [html.P(registry), html.P("No source-checked cost records for this protocol in the selected country.")]
 
     evidence = []
@@ -476,11 +663,108 @@ def render_protocol_costs(nct_id, country, participants):
         items.append(html.Ul(estimates))
     else:
         items.append(html.P("Withheld pending comparable site rates for the same protocol, country and cost scope."))
+    return items + payments
+
+
+def _approved_plans():
+    location = os.getenv("ATLAS_APPROVED_PLAN_INPUTS")
+    return read_approved_plans(Path(location)) if location else ()
+
+
+def approved_allocation_panel():
+    return html.Section([
+        html.Div(html.H3("Allocation using approved protocol inputs"), className="fig-head"),
+        html.P("Uses documented site capacity and finance-reviewed cost ranges for a specific protocol.",
+               className="chapter-intro"),
+        dcc.Dropdown(id="approved-protocol", placeholder="No approved protocols available", clearable=False),
+        html.Div(id="approved-allocation", className="narrative", role="status"),
+    ], className="table-block")
+
+
+@callback(
+    Output("approved-protocol", "options"), Output("approved-protocol", "value"),
+    Input("cause", "value"),
+)
+def approved_protocol_options(cause_code):
+    try:
+        plans = _approved_plans()
+    except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError):
+        return [], None
+    options = [{"label": plan.protocol, "value": plan.protocol} for plan in plans if plan.cause == cause_code]
+    return options, options[0]["value"] if options else None
+
+
+@callback(
+    Output("approved-allocation", "children"),
+    Input("approved-protocol", "value"), Input("cause", "value"), Input("years", "value"),
+    Input("snapshot-token", "data"),
+)
+def render_approved_allocation(protocol, cause_code, years, token):
+    try:
+        plans = _approved_plans()
+    except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError):
+        return html.P("The approved-input file could not be validated. Check the input format and evidence dates.")
+    plan = next((plan for plan in plans if plan.cause == cause_code and plan.protocol == protocol), None)
+    if plan is None:
+        return html.P("No approved protocol inputs for this disease. Use the scenario below for exploration.")
+    try:
+        if plan.protocol.startswith("NCT"):
+            observed = _enrolment_snapshot(cause_code)
+            match = next((row for row in observed[1] if row["nct_id"] == plan.protocol), None) if observed else None
+            if match:
+                registered = set(match["sites"]) | set(match.get("removed_countries", ())) | set(match["observed"])
+                plan = replace(plan, registered=plan.registered | registered)
+        _, baseline = _scope(token, cause_code, *sorted(years))
+        result = allocate_protocol(baseline, plan, datetime.now(timezone.utc).date())
+    except (ValueError, RuntimeError) as exc:
+        return html.P(str(exc))
+    items = [html.P(
+        f"Allocation window {plan.window_from} to {plan.window_through}. "
+        f"Budget {_money(plan.budget_cents / 100)} and {plan.remaining_participants:,} available enrolment slots. "
+        f"Registry-based alignment {result.score_before:.1f} to {result.score_after:.1f}."
+    )]
+    if result.selected:
+        central_spend = sum(row.central_cents for row in result.selected) / 100
+        upper_spend = sum(row.upper_cents for row in result.selected) / 100
+        planned = sum(row.planned_participants for row in result.selected)
+        items.append(html.P(
+            f"{len(result.selected)} new study-country placements using {planned:,} enrolment slots. "
+            f"Central cost {_money(central_spend)} with an upper cost of {_money(upper_spend)}."
+        ))
+        countries = [row.country for row in result.selected]
+        sites = [row.site for row in result.selected]
+        costs, slots = _base_figure(), _base_figure()
+        for figure, values, label, color, value_format in (
+            (costs, [row.central_cents / 100 for row in result.selected], "Central cost", PRUSSIAN, "$,.0f"),
+            (costs, [row.upper_cents / 100 for row in result.selected], "Upper cost", VERMILION, "$,.0f"),
+            (slots, [row.planned_participants for row in result.selected], "Planned participants", PRUSSIAN, ","),
+            (slots, [row.confirmed_capacity for row in result.selected], "Confirmed capacity", FAINT, ","),
+        ):
+            figure.add_trace(go.Bar(
+                x=values, y=countries, orientation="h", name=label, marker_color=color, customdata=sites,
+                hovertemplate=f"<b>%{{y}} · %{{customdata}}</b><br>%{{x:{value_format}}}<extra>{label}</extra>",
+            ))
+        for figure, title in ((costs, "Country package cost (US$)"), (slots, "Participants by country")):
+            style_figure(figure, max(250, 100 + 34 * len(countries))).update_xaxes(title=title, rangemode="tozero")
+            figure.update_layout(barmode="group")
+            figure.update_yaxes(autorange="reversed", showgrid=False)
+        items.append(html.Div([
+            dcc.Graph(figure=costs, config={"displayModeBar": False}),
+            dcc.Graph(figure=slots, config={"displayModeBar": False}),
+        ], className="spread spread-1-1"))
+        items.append(html.Ul([html.Li(f"{row.country} · {row.site}") for row in result.selected]))
+    else:
+        items.append(html.P("No qualifying allocation improves alignment within the budget."))
+    if result.excluded:
+        items.append(html.Details([
+            html.Summary("Why candidates were excluded"),
+            html.Ul([html.Li(f"{country} · {reason}") for country, reason in result.excluded.items()]),
+        ]))
     return items
 
 
 METHOD_PARAMS = {
-    "lookback": FORECAST_LOOKBACK, "horizon": FORECAST_HORIZON, "forecast_draws": 1000,
+    "lookback": FORECAST_LOOKBACK, "horizon": FORECAST_HORIZON,
     "sim_draws": SIMULATION_DRAWS, "seed": 42, "recency": RECENCY_WINDOWS,
     "min_facilities": int(PLANNER.get("min_facilities_for_benchmark", 5)),
 }
@@ -805,10 +1089,11 @@ app.layout = html.Div(
             ]),
             chapter("Forecast", "forecast", [
                 html.Div([
-                    figure_block(5, "Global trial placements, observed and projected", f"Annual interventional study-country placements, with a {FORECAST_HORIZON}-year projection. The trend is used only if it beats a last-value benchmark in rolling validation; the shaded band uses empirical forecast errors.", "forecast-chart"),
-                    html.Aside([html.Div("Model readout", className="aside-title"), html.Div(id="forecast-readout", className="narrative")], className="aside"),
+                    figure_block(None, "Global trial activity and forecast", "Annual interventional study-country placements. The shaded band shows the range calibrated from earlier forecasts where enough history is available.", "forecast-chart"),
+                    html.Aside([html.Div("Forecast by year", className="aside-title"), html.Div(id="forecast-readout", className="narrative")], className="aside"),
                 ], className="spread spread-2-1"),
-                html.P("Forecasts extrapolate the recent global trend. They do not predict protocol feasibility, approvals, recruitment or causal effects. The Methods chapter sets out the model in full.", className="chapter-note"),
+                figure_block(None, "Which models predicted past years best?", "Lower error is better. Models are compared on the same years within each horizon. The selection also requires any registry-context improvement to hold up in the more recent years.", "forecast-validation"),
+                html.P("The model tests whether activity in other diseases and the selected disease’s phase mix improve projections of registry activity. Funding, policy and sponsor pipeline changes lack consistent time series in this snapshot.", className="chapter-note"),
             ]),
             chapter("Scenarios", "scenario", [
                 html.P("Add a number of new placements, choose how to share them out, and see how the distribution would change. Uncertainty comes from 500 simulations that vary burden and where the placements land.", className="chapter-intro"),
@@ -827,7 +1112,9 @@ app.layout = html.Div(
                 ], className="spread spread-1-1"),
             ]),
             chapter("Resource plan", "planner", [
-                html.P("The equity view counts placements a country needs. The planner uses named facilities' historical registry activity as a prioritisation signal, then compares reuse with opening new sites. Registry history is not measured spare capacity, recruitment performance or operational feasibility.", className="chapter-intro"),
+                approved_allocation_panel(),
+                html.H3("Exploratory allocation scenario"),
+                html.P("Explore changes in historical study-country alignment using assumed costs and registered facility activity. The protocol allocation above uses separate evidence for feasible capacity and costs.", className="chapter-intro"),
                 planner_controls(),
                 html.Section([
                     ledger_item("Alignment for this budget", "plan-alignment", "plan-alignment-detail"),
@@ -836,9 +1123,10 @@ app.layout = html.Div(
                     ledger_item("Saving for the same equity", "plan-saving", "plan-saving-detail"),
                 ], className="ledger ledger-4"),
                 html.Div([
-                    figure_block(8, "What each dollar buys", "Alignment against cumulative spend. Blue: the resource-aware plan. Grey dashed: one new site per placement. The dotted rule marks the budget.", "plan-frontier"),
+                    figure_block(8, "Alignment and spending", "The curves show the order in which the model adds placements. The dots show the plans recalculated at your budget.", "plan-frontier"),
                     figure_block(9, "Where the placements go", "Top recipients. Blue: studies assigned against historical activity headroom. Vermilion: studies assigned to assumed new sites.", "plan-countries"),
                 ], className="spread spread-1-1"),
+                figure_block(None, "How sensitive is the plan to cost and capacity?", "Each cell shows the alignment gain at the same budget. Hover for spending, placements and new sites. The outlined cell uses the costs entered and all historical headroom.", "plan-stress-test"),
                 html.Div([
                     figure_block(10, "Sites in the plan", "Blue circles: existing facilities taking extra studies, sized by studies added. Vermilion diamonds: new sites, placed at the country's most research-active city.", "plan-map"),
                     html.Aside([html.Div("If a new site costs more or less", className="aside-title"), html.Div(id="plan-sensitivity", className="sensitivity")], className="aside"),
@@ -1040,7 +1328,6 @@ def describe_years(years: list[int], cause_code: str, token: str):
     Output("kpi-theil", "children"), Output("kpi-theil-detail", "children"),
     Output("equity-map", "figure"), Output("priority-bars", "figure"),
     Output("alignment-scatter", "figure"), Output("er-distribution", "figure"),
-    Output("forecast-chart", "figure"), Output("forecast-readout", "children"),
     Output("scenario-alignment", "children"), Output("scenario-alignment-range", "children"),
     Output("scenario-theil", "children"), Output("scenario-theil-range", "children"),
     Output("scenario-recipients", "children"), Output("allocation-bars", "figure"),
@@ -1143,38 +1430,6 @@ def render_dashboard(cause_code: str, years: list[int], extra_sites: int, strate
     dist_fig.update_yaxes(showticklabels=False, showgrid=False, title=None)
     style_figure(dist_fig, 420).update_yaxes(showticklabels=False, showgrid=False)
 
-    # Fig. 5: forecast.
-    forecast = forecast_trial_sites(_read_annual(), cause_code, FORECAST_HORIZON, FORECAST_LOOKBACK)
-    forecast_fig = _base_figure()
-    readout = "Insufficient yearly history for a governed forecast."
-    if not forecast.empty:
-        actual = forecast[forecast["kind"] == "Actual"]
-        future = forecast[forecast["kind"] == "Forecast"]
-        bridge = pd.concat([actual.tail(1), future])
-        forecast_fig.add_trace(go.Scatter(x=bridge["year"], y=bridge["upper"], mode="lines", line=dict(width=0), hoverinfo="skip", showlegend=False))
-        forecast_fig.add_trace(go.Scatter(x=bridge["year"], y=bridge["lower"], mode="lines", fill="tonexty", fillcolor=PRUSSIAN_SOFT,
-                                          line=dict(width=0), name="80% interval", hoverinfo="skip"))
-        forecast_fig.add_trace(go.Scatter(x=actual["year"], y=actual["estimate"], mode="lines+markers", name="Observed",
-                                          line=dict(color=INK, width=2), marker=dict(size=7, color=INK),
-                                          hovertemplate="%{x}: %{y:,.0f} placements<extra>Observed</extra>"))
-        forecast_fig.add_trace(go.Scatter(x=bridge["year"], y=bridge["estimate"], mode="lines+markers", name="Projected",
-                                          line=dict(color=PRUSSIAN, width=2, dash="dash"), marker=dict(size=8, color=PRUSSIAN),
-                                          hovertemplate="%{x}: %{y:,.0f} placements<extra>Projected</extra>"))
-        forecast_fig.update_xaxes(title=None, dtick=1).update_yaxes(title="Placements per year", rangemode="tozero")
-        style_figure(forecast_fig, 440)
-        start_value, end_value = actual["estimate"].iloc[-1], future["estimate"].iloc[-1]
-        change = (end_value / start_value - 1) if start_value else np.nan
-        readout = [
-            html.Div(f"{end_value:,.0f}", className="readout-big"),
-            html.P(f"placements projected for {int(future['year'].iloc[-1])}"),
-            html.Dl([
-                html.Dt("Change from last complete year"), html.Dd(f"{change:+.1%}"),
-                html.Dt("80% empirical interval"), html.Dd(f"{future['lower'].iloc[-1]:,.0f} to {future['upper'].iloc[-1]:,.0f}"),
-                html.Dt("Selected model"), html.Dd(forecast.attrs["model"]["selected_model"]),
-                html.Dt("Rolling WAPE"), html.Dd(f"{min(forecast.attrs['model']['loglinear_backtest_wape'], forecast.attrs['model']['naive_backtest_wape']):.1%}"),
-            ]),
-        ]
-
     # Figs. 6 and 7: scenario.
     scenario = allocate_sites(selected, int(extra_sites or 0), strategy)
     sim = simulate_allocation(selected, int(extra_sites or 0), strategy, SIMULATION_DRAWS)
@@ -1266,7 +1521,7 @@ def render_dashboard(cause_code: str, years: list[int], extra_sites: int, strate
         f"{align:.0f}", "of 100; 100 is proportional",
         f"{underserved_burden:.0%}", "in countries below 0.8× fair share",
         f"{theil:.2f}", "0 is proportional",
-        map_fig, priority_fig, scatter, dist_fig, forecast_fig, readout,
+        map_fig, priority_fig, scatter, dist_fig,
         f"{scenario_align:.1f}", f"Assumption sensitivity P10 to P90: {sim.alignment_p10:.1f} to {sim.alignment_p90:.1f}",
         f"{scenario_theil:.3f}", f"Assumption sensitivity P10 to P90: {sim.theil_p10:.3f} to {sim.theil_p90:.3f}",
         str(recipients), allocation_fig, compare_fig, quality, provenance,
@@ -1293,6 +1548,8 @@ def render_planner(cause_code, years, budget, study_cost, site_cost, reference, 
     budget = max(float(budget or 0), 0.0)
     study_cost = max(float(study_cost or 0), 0.0)
     site_cost = max(float(site_cost or 0), 0.0)
+    if study_cost <= 0:
+        return (*([no_update] * 15), "Enter a positive study start-up cost to update the plan.")
     percentile = CAPACITY_PERCENTILES.get(capacity_choice, 0.5)
     is_scaled = "scaled" in (scaled or [])
     portfolio, capacity, _, hubs, scale = _plan_inputs(token, cause_code, start, end, reference, percentile, is_scaled)
@@ -1317,13 +1574,19 @@ def render_planner(cause_code, years, budget, study_cost, site_cost, reference, 
                                       (smart_curve, "Registry-proxy plan", PRUSSIAN, "solid")):
         x = np.concatenate([[0], curve["cumulative_cost"].to_numpy()])
         y = np.concatenate([[smart.alignment_before], curve["alignment"].to_numpy()])
-        frontier.add_trace(go.Scatter(x=x, y=y, mode="lines", name=name, line=dict(color=colour, width=2, dash=dash),
+        frontier.add_trace(go.Scatter(x=x, y=y, mode="lines", name=name, line=dict(color=colour, width=2, dash=dash, shape="hv"),
                                       hovertemplate="Spend %{x:$,.0f}<br>Alignment %{y:.1f}<extra>" + name + "</extra>"))
+    for result, name, colour in ((naive, "Benchmark at budget", FAINT), (smart, "Resource plan at budget", PRUSSIAN)):
+        frontier.add_trace(go.Scatter(
+            x=[result.spent], y=[result.alignment_after], mode="markers", showlegend=False, name=name,
+            marker=dict(color=colour, size=10, line=dict(color=INK, width=1)),
+            hovertemplate="Spend %{x:$,.0f}<br>Alignment %{y:.1f}<extra>%{fullData.name}</extra>",
+        ))
     frontier.add_vline(x=budget, line=dict(color=INK, width=1, dash="dot"),
                        annotation_text="budget", annotation_position="top left", annotation_font=dict(family=MONO, size=10, color=INK2))
     frontier.update_xaxes(title="Cumulative spend (US$)", tickprefix="$", rangemode="tozero")
     frontier.update_yaxes(title="Alignment score (0 to 100)")
-    frontier.update_layout(hovermode="x unified")
+    frontier.update_layout(hovermode="closest")
     style_figure(frontier, 440)
 
     # ---- country bars
@@ -1407,18 +1670,20 @@ def render_planner(cause_code, years, budget, study_cost, site_cost, reference, 
 
     excluded_share = portfolio.set_index("country_iso3").loc[smart.excluded, "burden_share"].sum() if smart.excluded else 0.0
     excluded_names = ", ".join(str(resources["country_name"].get(iso3, iso3)) for iso3 in smart.excluded)
-    excluded = (html.Small(f"Not costed, so not allocated: {excluded_names}. "
-                           f"They hold {excluded_share:.1%} of burden and have no ICP 2021 price level.")
-                if smart.excluded else html.Small("Every burden-observed country has a measured price level."))
+    excluded = (html.Small(f"Countries missing an ICP 2021 price level: {excluded_names}. "
+                           f"They hold {excluded_share:.1%} of burden and are excluded from the cost-scaled allocation.")
+                if smart.excluded else None)
     listings = _facilities(token)
     listings = listings[listings["cause_code"] == cause_code]
     named_share = 1 - listings["anonymised"].mean() if len(listings) else np.nan
+    pricing = (f"Costs use ICP 2021 health price levels relative to {reference}. " if is_scaled
+               else "The entered costs apply equally to all countries. ")
     method = [html.B("Method and limits. "), html.Span(
         f" Historical activity proxy: {int((capacity['headroom'] > 0).sum()):,} named facilities are below their prior activity ceiling for this disease "
         f"(their peak studies in any {span}-year window up to {end}, minus studies already in {_years_label(start, end)}). "
         f"{named_share:.0%} of this disease's site listings name a facility; anonymised sponsor listings cannot be tracked and are excluded. "
         f"The new-site throughput assumption is the {capacity_choice.lower()} of comparable facilities' historical listing activity. "
-        f"Costs: your inputs × ICP 2021 health price level relative to the reference country. "
+        f"{pricing}"
         f"The deterministic heuristic greedily selects the available action with the largest alignment gain per dollar; "
         f"it stops at the budget ({smart.stopped_by.lower()}) and does not guarantee a global optimum. "
         "It does not model recruitment rates, eligible participants, regulatory timelines, competing trials or sponsor strategy. "
@@ -1431,6 +1696,55 @@ def render_planner(cause_code, years, budget, study_cost, site_cost, reference, 
         saving_text, saving_detail,
         frontier, bars, site_map, rows, out.to_dict("records"), columns, excluded, method,
     )
+
+
+@callback(
+    Output("plan-stress-test", "figure"),
+    Input("workspace-tabs", "value"), Input("cause", "value"), Input("years", "value"),
+    Input("plan-budget", "value"), Input("plan-study-cost", "value"), Input("plan-site-cost", "value"),
+    Input("plan-reference", "value"), Input("plan-scaled", "value"), Input("plan-capacity", "value"),
+    Input("snapshot-token", "data"),
+)
+def render_plan_stress(tab, cause_code, years, budget, study_cost, site_cost, reference, scaled, capacity_choice, token):
+    if tab != "planner":
+        return no_update
+    budget, study_cost, site_cost = (max(float(value or 0), 0.0) for value in (budget, study_cost, site_cost))
+    if study_cost <= 0:
+        return no_update
+    start, end = (int(year) for year in years)
+    percentile = CAPACITY_PERCENTILES.get(capacity_choice, 0.5)
+    portfolio, _, headroom, hubs, scale = _plan_inputs(
+        token, cause_code, start, end, reference, percentile, "scaled" in (scaled or []),
+    )
+    cost_factors = (0.75, 1, 1.5)
+    headroom_shares = (0, 0.5, 1)
+    gains, details = [], []
+    for cost_factor in cost_factors:
+        row_gains, row_details = [], []
+        for share in headroom_shares:
+            result = optimise_plan(portfolio, np.floor(headroom * share), hubs["new_site_capacity"],
+                                   scale["cost_scale"], study_cost * cost_factor, site_cost * cost_factor, budget)
+            row_gains.append(result.alignment_after - result.alignment_before)
+            row_details.append([result.alignment_after, result.spent, result.placements, result.new_sites, result.from_existing])
+        gains.append(row_gains)
+        details.append(row_details)
+    chart = _base_figure()
+    chart.add_trace(go.Heatmap(
+        x=list(range(len(headroom_shares))), y=list(range(len(cost_factors))), z=gains, customdata=details,
+        texttemplate="%{z:+.1f} pts", textfont=dict(family=MONO, color=INK, size=13),
+        colorscale=[[0, WASH], [1, "#88aeca"]], zmin=0, zmax=max(max(map(max, gains)), 0.1), showscale=False,
+        xgap=3, ygap=3,
+        hovertemplate=("Alignment %{customdata[0]:.1f} (%{z:+.1f} pts)<br>Spend %{customdata[1]:$,.0f}"
+                       "<br>%{customdata[2]:,} placements · %{customdata[3]:,} new sites"
+                       "<br>%{customdata[4]:,} placements use historical headroom<extra></extra>"),
+    ))
+    chart.add_shape(type="rect", x0=1.51, x1=2.49, y0=0.51, y1=1.49, line=dict(color=INK, width=2))
+    style_figure(chart, 285).update_xaxes(
+        title="Historical headroom assumed usable", tickvals=[0, 1, 2], ticktext=["0%", "50%", "100%"], showgrid=False,
+    ).update_yaxes(
+        title="Cost multiplier", tickvals=[0, 1, 2], ticktext=["0.75×", "Entered costs", "1.5×"], showgrid=False,
+    )
+    return chart
 
 
 def _fmt_share(value: float, math: bool = False) -> str:
@@ -1485,36 +1799,19 @@ $$\\tfrac{{1}}{{2}}\\sum_c |p_c - b_c| = {tvd:.4f} \\quad\\Rightarrow\\quad A = 
 $$T = \\sum_c p_c \\ln(p_c / b_c) = {theil:.4f}, \\qquad U = {_fmt_share(under, math=True)} \\text{{ of burden in countries with ER}} < 0.8$$
 """]
 
-    forecast = forecast_trial_sites(_read_annual(), cause_code, FORECAST_HORIZON, FORECAST_LOOKBACK)
-    model = forecast.attrs.get("model")
-    if model:
-        future = forecast[forecast["kind"] == "Forecast"].iloc[-1]
-        slope = model["slope"]
-        sign = "+" if slope >= 0 else "-"
-        r_squared = model["r_squared"]
-        if r_squared >= 0.6:
-            fit_note = "The trend explains most of the year-to-year variation, so its direction is well supported."
-        elif r_squared >= 0.3:
-            fit_note = "The trend explains part of the year-to-year variation; read its direction as moderate evidence."
-        else:
-            fit_note = "The trend explains little of the year-to-year variation, so treat its direction as weak evidence."
-        selected = model["selected_model"]
-        fit_note += (f" Rolling-origin validation selected the **{selected}**: log-linear WAPE "
-                     f"{model['loglinear_backtest_wape']:.1%}, last-value WAPE {model['naive_backtest_wape']:.1%}. "
-                     f"The interval uses {model['interval_method']}.")
-        text.append(f"""
-**Forecast fit** (global interventional study-country activity, {model['first_year']} to {model['last_year']}, $n = {model['n_years']}$ complete years).
-
-$$\\ln(1 + Y_t) = {model['intercept']:.3f} {sign} {abs(slope):.4f}\\,(t - {model['first_year']}) + \\varepsilon_t$$
-
-The implied annual growth is $e^{{{slope:.4f}}} - 1 = {100 * (np.exp(slope) - 1):+.1f}\\%$,
-with residual standard deviation {model['residual_sd']:.3f} on the log scale and $R^2 = {model['r_squared']:.2f}$.
-{fit_note}
-The governed {selected} forecast for {int(future['year'])} is {future['estimate']:,.0f}
-(80% interval {future['lower']:,.0f} to {future['upper']:,.0f}).
-""")
+    forecast = _activity_forecast(token, cause_code)
+    if forecast.future.empty:
+        text.append("**Forecast.** At least four covered years of history are required.")
     else:
-        text.append("**Forecast fit.** Fewer than four complete years of history, so no model is fitted.")
+        rows = []
+        for row in forecast.future.itertuples():
+            interval = f"{row.lower:,.0f}–{row.upper:,.0f}" if np.isfinite(row.lower) else "Insufficient history"
+            rows.append(f"| {row.year} | {row.model} | {row.estimate:,.0f} | {interval} | {row.calibration_count} |")
+        text.append("\n".join([
+            f"**Forecast.** {len(forecast.history)} years of registry history through {forecast.history.index[-1]}.",
+            "", "| Year | Selected model | Placements | 80% range | Calibration errors |",
+            "| --- | --- | ---: | --- | ---: |", *rows,
+        ]))
 
     portfolio, capacity, headroom, hubs, scale = _plan_inputs(
         token, cause_code, start, end, PLANNER.get("reference_country", "USA"), 0.5, True)

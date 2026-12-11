@@ -184,11 +184,9 @@ This accounts for the fact that adding activity changes both the country numerat
 
 ## Forecasting approach
 
-![Forecast chapter for stroke: observed global placements from 2018 to 2025 with a dashed three-year projection and its shaded 80% interval, beside a readout of 1,056 placements projected for 2028](docs/images/forecast.png)
+The Forecast tab projects annual global interventional study-country activity and shows the selected model, projected range and historical error for each horizon. It compares a last-year benchmark, a log-linear trend and a ridge regression using activity in other Atlas diseases and the share of later-phase studies. Trials that also match the target disease are excluded from the comparison series. Phase mix is used only when enough studies report a phase.
 
-The forecast models annual global interventional study-country activity. A log-linear trend is compared with a last-value benchmark using rolling-origin backtests and is selected only when it performs better. Its 80 per cent empirical prediction interval comes from historical out-of-sample forecast errors where enough are available.
-
-The model is deliberately transparent. It is suitable for directional portfolio discussion, but it does not account for protocol pipelines, regulatory approvals, sponsor strategy, competitive trials, recruitment capacity or unexpected changes in registration practice. It should not be described as a forecast of enrolment or study success.
+On the same recent held-out years, the registry-context model needs at least 5% lower weighted absolute error than the better baseline, with no deterioration in the more recent half. Past forecast errors set the 80% target range when enough history is available. Backtests use the current registry extract and can reflect historical revisions. Regulatory or funding shifts, competitive recruitment and sponsor pipelines lack consistently measured histories in Atlas. These projections inform discussions about future registry activity. Resource decisions require protocol-specific evidence.
 
 ## Scenario planning
 
@@ -206,9 +204,33 @@ These scenarios are planning aids. A real site strategy would also need evidence
 
 ## Resource planner
 
+The Resource plan has two separate workflows. **Allocation using approved protocol inputs** uses documented country cost ranges and candidate capacity. **Exploratory allocation scenario** uses historical registry activity and user-entered cost assumptions to explore what could happen.
+
+### Allocation using approved protocol inputs
+
+An authorised deployment operator can set `ATLAS_APPROVED_PLAN_INPUTS` to the path of a local YAML summary with a top-level `plans` list. Use an access-controlled deployment for non-public planning summaries. Cost and feasibility references belong in the summary. Store underlying contracts and invoices in the systems that control access to them.
+
+| Field | Required information |
+| --- | --- |
+| `protocol`, `cause` | Approved protocol identifier and Atlas disease code |
+| `window_from`, `window_through` | Start and end of the protocol allocation window, as ISO dates |
+| `budget_usd` | Common USD budget available for incremental country packages, with central study costs reserved separately |
+| `remaining_participants` | Number of protocol enrolment slots available for the proposed countries |
+| `already_registered_countries` | ISO-3 countries where the same protocol already has a study placement. For an exact NCT ID, Atlas also checks the available registry snapshot. |
+| `candidates` | One reviewed site package per country, with `country`, `site`, `planned_participants`, and `confirmed_capacity` measured in participants for the same protocol and window |
+| Candidate costs and evidence | `central_usd`, `upper_usd`, `finance_reference`, `feasibility_reference`, `valid_from`, and `valid_through`. Include the applicable local fees, conversions and dated source material in the reviewed references. |
+
+A candidate needs cost and feasibility evidence valid through the allocation window, capacity for its planned patients, and burden coverage in the selected Atlas baseline. One selected country adds one placement for the protocol. The planner maximises alignment to the current registry-based baseline using the **sum of upper costs** and the protocol's remaining enrolment slots as constraints. Country charts compare central and upper costs, and planned enrolment with confirmed capacity. The application checks structure, scope, dates, capacity and budget. The operator remains responsible for checking the source references and approving the input summaries.
+
+The repository ships without approved planning inputs. Public payment disclosures, original site contracts and country price indices cannot serve as approved cost or capacity inputs automatically.
+
+### Exploratory allocation scenario
+
 The equity measures say how many additional study placements a country needs. The resource planner uses a named facility's historical ClinicalTrials.gov activity as a prioritisation signal, then compares reuse with opening a new site. Registry history does not establish activation, recruitment performance or unused operational capacity.
 
 This is a deterministic candidate-prioritisation heuristic, not a recruitment or operational-feasibility model, and it does not guarantee the globally optimal portfolio. Replace the monetary defaults with protocol-specific, finance-approved estimates before using its budget outputs in a decision.
+
+The stress-test heatmap recalculates alignment at the same budget for three cost levels and three levels of usable historical headroom. Each cell also shows spend, placements and new sites. The spending chart marks each plan's actual result at the entered budget alongside its exploratory spending curve.
 
 ![Resource plan chapter for stroke: the planner's cost inputs, then the results for a US$5 million budget, with alignment rising from 37.6 to 49.6 using 625 existing facilities and no new sites, a saving of US$3.20 million against opening one site per placement, the spend frontier and where the placements go](docs/images/resource-plan-results.png)
 
@@ -254,6 +276,12 @@ In **Resource plan → Protocol cost evidence**, select Alzheimer's disease and 
 - A new site's rate can be estimated only from comparable contracts for the same protocol and country. Comparable rates use the same schedule, cost item, unit, currency, tax and overhead treatment, and price year. The model fits a median on the log scale using older sites, calibrates an 80% prediction range on intermediate sites, and checks it against newer sites. The pilot requires at least five distinct sites in each date group, at least 80% coverage on the held-out sites, and median absolute percentage error of at most 20%. CELIA currently has too little comparable evidence for this estimate. Adding evidence for a new country would let that country be evaluated using its own rates.
 
 This evidence panel is independent of the resource allocation calculation. To calculate a complete operational budget, use a current protocol activity schedule, prices for each required item, and verified coverage of both site costs and central costs.
+
+The payment layer checks the U.S.-listed interventional cohort for every Atlas disease. It links reported cash or equivalent research payments in CMS Open Payments by exact NCT identifier. It excludes disputed records, preclinical research, non-U.S. recipients and unusable IDs or amounts. Each payment ID is counted once per annual source. The published snapshot keeps only trial-level counts and sums by **payment program year**. U.S. recipient location does not establish where the work was done, and these disclosures cover only the reported payments. A study can be linked to several diseases, so disease counts should not be added to make a portfolio total. [CMS research payments](https://openpaymentsdata.cms.gov/datasets)
+
+```powershell
+py -m py.cms_research_payments --years 2023 2024 2025
+```
 
 ## Live data behaviour
 
@@ -352,7 +380,8 @@ A full ClinicalTrials.gov rebuild can take some time because records returned by
 | `py/planner.py` | Facility capacity, cost scaling and budget-constrained site planning |
 | `py/methods.py` | Statistical methods reference shown in the dashboard's Methods tab |
 | `py/indices.py` | Country-level equity calculations |
-| `py/analytics.py` | Forecasting and allocation simulation |
+| `py/analytics.py` | Equity measures and allocation simulation |
+| `py/forecasting.py` | Horizon-specific registry forecasts and rolling validation |
 | `py/live.py` | Atomic selected-disease refresh and provenance metadata |
 | `py/validation.py` | Fail-closed analytical contracts and operational-readiness warnings |
 | `py/disease_validation.py` | Blinded disease-matcher sampling, scoring and reporting |

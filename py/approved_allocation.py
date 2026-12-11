@@ -54,6 +54,7 @@ class ProtocolPlan:
     window_from: date
     window_through: date
     budget_cents: int
+    remaining_participants: int
     registered: frozenset[str]
     candidates: tuple[Candidate, ...]
 
@@ -77,7 +78,9 @@ def read_approved_plans(path: Path) -> tuple[ProtocolPlan, ...]:
     for record in raw["plans"]:
         protocol, cause = record["protocol"].strip(), record["cause"]
         start, end = (date.fromisoformat(str(record[key])) for key in ("window_from", "window_through"))
-        if not protocol or cause not in DISEASE_PATTERNS or (cause, protocol) in seen or end < start:
+        remaining = record["remaining_participants"]
+        if (not protocol or cause not in DISEASE_PATTERNS or (cause, protocol) in seen or end < start
+                or type(remaining) is not int or remaining < 0):
             raise ValueError("Invalid or repeated protocol, disease or planning window.")
         seen.add((cause, protocol))
         registered = frozenset(record["already_registered_countries"])
@@ -100,7 +103,7 @@ def read_approved_plans(path: Path) -> tuple[ProtocolPlan, ...]:
         ):
             raise ValueError(f"{protocol}: use one candidate package per ISO-3 country.")
         plans.append(ProtocolPlan(
-            protocol, cause, start, end, usd_cents(record["budget_usd"]), registered, tuple(candidates),
+            protocol, cause, start, end, usd_cents(record["budget_usd"]), remaining, registered, tuple(candidates),
         ))
     return tuple(plans)
 
@@ -109,6 +112,8 @@ def allocate_protocol(scope: pd.DataFrame, plan: ProtocolPlan, as_of: date) -> A
     """Maximise study-country alignment subject to the upper-bound protocol budget."""
     if scope.empty or scope["country_iso3"].duplicated().any():
         raise ValueError("Select a non-empty disease and year baseline.")
+    if len({row.country for row in plan.candidates}) != len(plan.candidates):
+        raise ValueError("Use one candidate package per protocol and country.")
     countries = scope["country_iso3"].tolist()
     sites = scope["trial_sites"].to_numpy(float)
     shares = scope["burden_share"].to_numpy(float)
@@ -129,6 +134,8 @@ def allocate_protocol(scope: pd.DataFrame, plan: ProtocolPlan, as_of: date) -> A
             excluded[row.country] = "Current cost and site-feasibility evidence must cover the allocation window"
         elif row.upper_cents > plan.budget_cents:
             excluded[row.country] = "Upper cost exceeds the available budget"
+        elif row.planned_participants > plan.remaining_participants:
+            excluded[row.country] = "Planned participants exceed the protocol's remaining slots"
         else:
             ready.append(row)
     residuals = sites - shares * n
@@ -143,12 +150,14 @@ def allocate_protocol(scope: pd.DataFrame, plan: ProtocolPlan, as_of: date) -> A
     changes[[positions[row.country] for row in ready], np.arange(candidate_count)] += 1
     negative_identity = -np.eye(country_count)
     costs = np.array([row.upper_cents / 100 for row in ready])
+    participants = np.array([row.planned_participants for row in ready])
     matrix = np.vstack([
         np.hstack([changes, negative_identity]),
         np.hstack([-changes, negative_identity]),
         np.concatenate([costs, np.zeros(country_count)]),
+        np.concatenate([participants, np.zeros(country_count)]),
     ])
-    upper = np.concatenate([-residuals, residuals, [plan.budget_cents / 100]])
+    upper = np.concatenate([-residuals, residuals, [plan.budget_cents / 100, plan.remaining_participants]])
     bounds = Bounds(np.zeros(candidate_count + country_count),
                     np.concatenate([np.ones(candidate_count), np.full(country_count, np.inf)]))
     integrality = np.concatenate([np.ones(candidate_count), np.zeros(country_count)])
@@ -165,6 +174,8 @@ def allocate_protocol(scope: pd.DataFrame, plan: ProtocolPlan, as_of: date) -> A
         selected = tuple(row for row, use in zip(ready, picked) if use)
         if sum(row.upper_cents for row in selected) > plan.budget_cents:
             raise RuntimeError("The solution exceeds the upper-bound budget.")
+        if sum(row.planned_participants for row in selected) > plan.remaining_participants:
+            raise RuntimeError("The solution exceeds the protocol's remaining enrolment slots.")
         next_gap = abs(residuals + changes @ picked).sum() / (n + picked.sum())
         if abs(next_gap - gap) <= 1e-9:
             if next_gap >= initial_gap - 1e-9:

@@ -8,7 +8,6 @@ import csv
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 import gzip
-import io
 import json
 from pathlib import Path
 import re
@@ -95,9 +94,10 @@ def fetch(years: list[int]) -> dict:
                 raise ValueError("Unexpected CMS download host")
             with session.get(url, stream=True, timeout=(15, 90)) as response:
                 response.raise_for_status()
-                response.raw.decode_content = True
-                with io.TextIOWrapper(response.raw, encoding="utf-8-sig", newline="") as stream:
-                    totals, audit = collect_payments(stream, trials, year)
+                stream = (line.decode("utf-8-sig") + "\n" for line in response.iter_lines(chunk_size=65536))
+                totals, audit = collect_payments(stream, trials, year)
+            if not totals:
+                raise ValueError(f"{year}: CMS source returned no matching research payments")
             sources[str(year)] = {
                 "url": url, "dataset": f"https://openpaymentsdata.cms.gov/dataset/{dataset['identifier']}",
                 "published": dataset["modified"], "audit": audit,
