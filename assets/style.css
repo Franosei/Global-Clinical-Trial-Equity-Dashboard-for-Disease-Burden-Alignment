@@ -133,6 +133,10 @@ body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(
 
 .planner-controls { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); background: var(--card); border: 1px solid var(--line);
   border-radius: 8px; margin-bottom: 18px; }
+.trial-controls { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.trial-controls .planner-field:nth-child(3n + 1) { border-left: 0; }
+.trial-controls .planner-field:nth-child(n + 4) { border-top: 1px solid var(--line); }
+.trial-plan-title { margin: 0 0 8px; }
 .planner-field { padding: 14px 18px 12px; border-left: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .planner-field:first-child { border-left: 0; }
 .planner-field > label { margin-bottom: 2px; }
@@ -253,6 +257,7 @@ body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(
   .ledger .ledger-item:nth-child(even) { border-left: 1px solid var(--line); }
   .ledger .ledger-item:nth-child(-n+2) { border-top: 0; }
   .spread-1-1, .instruments-2, .planner-controls { grid-template-columns: minmax(0, 1fr); }
+  .trial-controls .planner-field { border-left: 0; }
   .instrument, .planner-field { border-left: 0; }
   .instrument + .instrument, .planner-field + .planner-field { border-top: 1px solid var(--line); }
   .methods-layout { grid-template-columns: minmax(0, 1fr); }

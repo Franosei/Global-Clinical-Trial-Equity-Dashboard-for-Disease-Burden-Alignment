@@ -202,9 +202,17 @@ Allocations are whole numbers. The dashboard recalculates country shares, Equity
 
 These scenarios are planning aids. A real site strategy would also need evidence on eligible population, standard of care, competing trials, investigator capability, laboratory and pharmacy infrastructure, regulatory timelines, contracting, cost, travel burden and community acceptability.
 
-## Resource planner
+## Plan a trial
 
-The Resource plan has two separate workflows. **Allocation using approved protocol inputs** uses documented country cost ranges and candidate capacity. **Exploratory allocation scenario** uses historical registry activity and user-entered cost assumptions to explore what could happen.
+Select a disease and historical years, then enter the enrolment target, months available for recruitment, participants per site per month, site budget, start-up cost per site and cost per participant. The dashboard opens here and remembers edited assumptions separately for each disease in the browser session.
+
+The plan shows the number of participants and sites supported by the budget, country allocations, unfilled enrolment slots and estimated direct site spend. The country shortlist uses unique named ClinicalTrials.gov facilities for the disease and years selected, with historical study activity and WHO burden informing geographic priorities.
+
+Disease burden helps prioritise where to investigate. Confirm eligible populations, recruitment rates, facility availability, local approvals and finance quotes using feasibility evidence. The illustrative scenario applies common rates and costs across countries, assumes sites recruit throughout the entered window and reserves central trial costs separately.
+
+The sensitivity chart recalculates affordable enrolment when the recruitment rate and costs range from 75% to 125% of the entered values.
+
+### Administrative planning evidence
 
 ### Allocation using approved protocol inputs
 
@@ -224,52 +232,9 @@ A candidate needs cost and feasibility evidence valid through the allocation win
 
 The repository ships without approved planning inputs. Public payment disclosures, original site contracts and country price indices cannot serve as approved cost or capacity inputs automatically.
 
-### Exploratory allocation scenario
-
-The equity measures say how many additional study placements a country needs. The resource planner uses a named facility's historical ClinicalTrials.gov activity as a prioritisation signal, then compares reuse with opening a new site. Registry history does not establish activation, recruitment performance or unused operational capacity.
-
-This is a deterministic candidate-prioritisation heuristic, not a recruitment or operational-feasibility model, and it does not guarantee the globally optimal portfolio. Replace the monetary defaults with protocol-specific, finance-approved estimates before using its budget outputs in a decision.
-
-The stress-test heatmap recalculates alignment at the same budget for three cost levels and three levels of usable historical headroom. Each cell also shows spend, placements and new sites. The spending chart marks each plan's actual result at the entered budget alongside its exploratory spending curve.
-
-![Resource plan chapter for stroke: the planner's cost inputs, then the results for a US$5 million budget, with alignment rising from 37.6 to 49.6 using 625 existing facilities and no new sites, a saving of US$3.20 million against opening one site per placement, the spend frontier and where the placements go](docs/images/resource-plan-results.png)
-
-### What is measured
-
-| Input | Source | Definition |
-| --- | --- | --- |
-| Historical activity headroom proxy | ClinicalTrials.gov facility listings | For each named facility, the most studies of the disease it listed in any window as long as the selected range (ending no later than the range), minus listings in the selected range. Only facilities active in the selected range or the equal-length window before it count. This is not measured spare capacity. |
-| New-site throughput assumption | ClinicalTrials.gov facility listings | The median, 75th or 90th percentile (an observed value) of historical listing activity among facilities in the same country. Where fewer than five named facilities exist, the World Bank income group is used, then all countries. This assumption requires feasibility validation. |
-| Country cost level | World Bank ICP 2021, "Actual health" price level index (World = 100) | Costs are scaled by the country's index relative to the reference country. The ICP GDP price level is a labelled fallback. Countries with neither are not allocated and are listed. |
-| Infrastructure context | World Development Indicators | Physicians and hospital beds per 1,000, electricity access, health spending per capita, the logistics performance index and researchers per million, shown for each country in the plan. |
-| Candidate cities | ClinicalTrials.gov facility listings | For countries that need a new site, the cities with the most named facilities active in any tracked disease recently. A country with none is marked as having no recorded research facility. |
-
-### What the planner enters
-
-- **Budget**, in US dollars at the reference country's prices.
-- **Study start-up cost per site.** The default of US$25,000 is the widely cited Tufts CSDD figure for activating one site for one study. It is dated and reflects US prices.
-- **Extra one-time cost of a new site.** This covers qualifying and equipping a facility new to the disease. No robust public benchmark exists, so the default of US$100,000 is a placeholder to be replaced. The panel "If a new site costs more or less" shows how the plan changes at 0.5, 2 and 4 times this value.
-
-### How the plan is chosen
-
-At each step the planner compares, across eligible countries, two actions:
-
-1. Add one study against a facility's historical activity headroom proxy, at the study start-up cost.
-2. Establish a new site, at the new-site cost plus study start-up costs, and fill it up to its assumed throughput or the country's parity need.
-
-It takes the action with the largest gain in alignment score per dollar, and stops when the budget runs out or no action improves alignment. When the portfolio is so small that any single placement overshoots a country's burden share, the planner looks ahead. It tries rounds of 2, 4, 8 and more placements, shared out by each country's gap to its burden-proportional target. The baseline for comparison opens one new site for every placement.
-
-The dashboard reports the alignment reached, the existing facilities and new sites involved, the spend, and the saving for the same equity gain compared with the baseline. It also shows a spend-to-alignment curve to three times the budget, a map of the facilities and cities in the plan, and an exportable country table.
-
-### Limits
-
-- Facility names are free text. Name variants of one hospital are counted as separate facilities, and anonymised listings are excluded. A registry location also does not prove activation, enrolment or spare capacity; the facility layer is only a historical-activity signal.
-- Historical activity headroom is derived from registry listings within a window as long as the selected range, not activation or participants enrolled. Very short ranges (one or two years) give especially small, noisy proxies.
-- The planner does not model recruitment rates, regulatory timelines, competing trials or sponsor strategy, and cost scaling uses a whole-sector health price level, not quotes for a specific protocol.
-
 ### Protocol cost evidence
 
-In **Resource plan → Protocol cost evidence**, select Alzheimer's disease and the CELIA protocol to inspect the first source-checked cost records. The panel keeps published rates, declared agreement values, reported payments, published benchmarks and redactions distinct. Original currency, pricing unit, publication date and source are recorded in `config/protocol_cost_evidence.yaml`. Publication dates identify the evidence. They do not rebase historical prices.
+In **Data & sources → Published study costs and payments**, select Alzheimer's disease and the CELIA protocol to inspect the first source-checked cost records. The panel keeps published rates, declared agreement values, reported payments, published benchmarks and redactions distinct. Original currency, pricing unit, publication date and source are recorded in `config/protocol_cost_evidence.yaml`. Publication dates identify the evidence. They do not rebase historical prices.
 
 - The Motol contract publishes **CZK 124,481 per participant** for scheduled main-study visits, including 20% overhead. At this original rate, 10 participants would cost **CZK 1,244,810 for those visits**. Start-up is redacted and the rate under the amendment is unverified. The displayed scenario is limited to this budget line. [Motol budget schedule](https://smlouvy.gov.cz/smlouva/soubor/31895831/KHL-076-2022.pdf#page=40)
 - The register lists agreement values for Motol and Hradec Králové. A register value can cover a different number of participants and a different scope. An amendment and the original agreement may report the same value. Agreement values are never added to a participant-rate scenario or used to estimate a participant rate. [Motol amendment](https://smlouvy.gov.cz/smlouva/30251848?backlink=wzhc2) · [Hradec Králové amendment](https://smlouvy.gov.cz/smlouva/30740084?backlink=9jpdf)
@@ -311,6 +276,11 @@ py app.py
 ```
 
 Open `http://127.0.0.1:8050` in a browser.
+
+After changing application code, stop the local dashboard, start it again with
+`py app.py`, and reload the browser tab. The data refresh updates the snapshots
+used by the running dashboard. A hosted deployment loads code from its deployed
+build.
 
 For a local production-style process, use Waitress:
 

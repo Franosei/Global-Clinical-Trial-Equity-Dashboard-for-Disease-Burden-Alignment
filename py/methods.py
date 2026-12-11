@@ -141,43 +141,14 @@ $$g_c = \max\big(b_c (S + X) - s_c,\; 0\big)$$
 
 The panel reports the 10th, 50th and 90th percentiles of the resulting alignment score and Theil divergence. These are **not confidence or prediction intervals**. The 10% variation and multinomial placement process are stated sensitivity assumptions; WHO does not publish country-level uncertainty intervals in the tables used here.
 """),
-        ("planner", "6. Resource planner: cost-aware optimisation", rf"""
-The scenario lab treats every placement as equal. The resource planner recognises that a placement can be made **at a facility that already runs trials** or **at a new site**, and that costs differ between countries.
+        ("planner", "6. Planning one trial", r"""
+**Inputs.** The selected disease and historical years set the evidence base. Named ClinicalTrials.gov facilities are counted once per country. Anonymised facilities are excluded. A country needs positive measured WHO burden and a named facility to receive a planning allocation. Countries with an equity gap and no named facility are candidates for feasibility outreach.
 
-**6.1 Historical activity proxy.** For a selected range of length $L$ years ending in year $y_1$, let $n_{{f,t}}$ be the number of studies of the disease that named facility $f$ started in year $t$. Its historical activity ceiling is its best $L$-year window up to $y_1$, and its *headroom proxy* is that peak minus its use in the selected range:
+**Sites and budget.** The user enters the number of participants, recruitment months, participants per site per month, site budget and direct costs. Each available site has the same assumed capacity, rounded down from the rate times the months. The model finds the largest achievable enrolment under the budget and site limits. For $n$ participants and capacity $k$ per site, the minimum site budget is $\lceil n/k \rceil a + np$, where $a$ is start-up cost and $p$ is cost per participant.
 
-$$K_f = \max_{{\tau \le y_1}} \sum_{{t=\tau-L+1}}^{{\tau}} n_{{f,t}}, \qquad H_f = \mathbb{{1}}[f \text{{ active}}]\,\max\!\Big(K_f - \sum_{{t=y_0}}^{{y_1}} n_{{f,t}},\; 0\Big)$$
+**Country allocation.** Country targets are proportionate to the positive difference between the country's share of disease burden and its share of historical study-country placements among burden-observed countries. Countries with named facilities are eligible for the target distribution. Where none of those countries has a positive gap, the targets follow their disease burden. Sites are assigned first where they cover the most unmet participants relative to these targets. Remaining affordable participants fill available places, with higher-priority countries used first. The planner uses whole people and sites and reports country-level costs.
 
-A facility is *active* if it started a study in the selected range or in the {p['recency']} equal-length window(s) before it. Only years up to $y_1$ are read, so the plan never uses information from after the period. A registry location is not proof that a site activated or enrolled participants; this quantity is a prioritisation proxy, not measured spare operational capacity.
-
-**6.2 New-site throughput assumption.** A newly established site is assumed able to reach the chosen percentile (median, 75th or 90th) of $K_f$ among named facilities in the same country, if there are at least {p['min_facilities']}; otherwise in the same World Bank income group; otherwise across all countries. The percentile is an observed registry-history value (inverted empirical distribution), never interpolated, and is at least 1. It requires feasibility validation before use as an operational constraint.
-
-**6.3 Cost model.** With planner inputs $a$ (study start-up cost per site) and $e$ (extra one-time cost of a new site), entered at the reference country's prices, and ICP 2021 health price level indices $\pi_c$:
-
-$$\text{{cost of a study assigned to historical headroom}} = a\,\frac{{\pi_c}}{{\pi_{{\text{{ref}}}}}}, \qquad \text{{cost of a new site filled with }} m \text{{ studies}} = (e + m a)\,\frac{{\pi_c}}{{\pi_{{\text{{ref}}}}}}$$
-
-If either country lacks a health index, both use the ICP GDP index instead, so the ratio is always on one basis. A country with neither cannot be costed and receives no placements; it is listed with its share of burden.
-
-**6.4 Optimisation.** The goal is to maximise the alignment score $A$ subject to total cost $\le B$ (the budget). This is a budgeted integer problem with fixed costs, so the planner uses a greedy rule: at each step it evaluates, for every eligible country,
-
-- **(a)** one more study at existing or already-opened capacity, and
-- **(b)** a new site filled with $m_c = \min(\text{{capacity}}_c,\ \lceil x_c \rceil)$ studies, where $x_c$ is the parity need from section 3,
-
-computes the exact change in $A$ (recalculating every share at the new total), and takes the action with the largest gain per dollar that fits the remaining budget. Existing headroom is used before slots in newly opened sites.
-
-**Lookahead.** When the portfolio is small, any single extra placement can push a country past its burden share, so no single step improves $A$ even though the distributions are far apart (an integer local optimum). The planner then evaluates rounds of $N = 2, 4, 8, \dots$ placements, shared out by largest remainder in proportion to each country's gap to its target at total $S + N$, costs each round exactly (capacity first, then new sites), and applies the round with the best gain per dollar.
-
-The planner stops when the budget is exhausted or when no action or round improves alignment. Greedy gain-per-cost is a well-established heuristic for budgeted problems of this kind; it does not guarantee the global optimum, but every step is explainable and the result is deterministic.
-
-**6.5 Comparisons and outputs.**
-
-- *Baseline:* the same rule with no capacity reuse, so each placement opens a new site costing $(e + a)\,\pi_c/\pi_{{\text{{ref}}}}$. This represents planning "one site per placement".
-- *Spend frontier:* the greedy path run to three times the budget. Dots mark the actual results when each model is run at the selected budget.
-- *Saving for the same equity:* the baseline's spend minus the resource-aware plan's spend at the point its frontier first reaches the baseline's alignment.
-- *Sensitivity:* the plan recomputed with $e$ multiplied by 0.5, 1, 2 and 4. A plan that barely changes is robust to the new-site cost, which has no public benchmark.
-- *Joint stress test:* re-run the exploratory plan at 0.75, 1 and 1.5 times both costs and at 0%, 50% and 100% of the country-level historical headroom (rounded down). Budget and assumed new-site throughput are fixed. Cells show alignment gain relative to the historical baseline; hover for spend, placements and new sites.
-- *Facility assignment:* a country's proxy-reuse placements go first to facilities with the most historical-activity headroom, which keeps the number of sites involved as small as the data allow.
-- *Candidate cities:* for countries needing new sites, the cities with the most named facilities active in any tracked disease over the same recent window. A country with none is flagged, and its capital is shown on the map for reference only.
+**Sensitivity.** The chart varies the entered recruitment rate and both site costs by 25% in either direction, keeping the participant target, budget and shortlist fixed. Each cell shows an affordable participant count. The scenario assumes all selected sites are active throughout the recruitment window and does not include central study costs. Named facilities indicate prior registry activity. Site feasibility, eligible participant supply and local quotes need independent confirmation.
 """),
         ("validity", "7. Validity, uncertainty and what is not modelled", r"""
 **Measurement.**
@@ -190,13 +161,13 @@ The planner stops when the budget is exhausted or when no action or round improv
 
 **Causality.** All measures are descriptive. A low ER does not show that trials *should* be placed in that country, nor that adding sites would recruit participants. Feasibility depends on eligible populations, standard of care, investigators, regulation, ethics, contracting, supply chains and community acceptability, none of which are in the model.
 
-**Costs.** The price level index scales costs for the health sector as a whole; real site budgets depend on protocol, phase and local agreements. The planner's monetary defaults are placeholders for your own figures.
+**Costs.** Site budgets depend on design, phase, procedures and local agreements. The trial planner uses the same editable cost assumptions for each country, with illustrative starting values.
 
 **Uncertainty that is quantified.**
 
 - The forecast's 80% target range from rolling-origin errors when enough observations are available.
 - The scenario lab's assumption-sensitivity range under its stated burden and placement perturbations.
-- The planner's sensitivity to both costs and usable historical headroom.
+- The trial planner's sensitivity to recruitment rate and both site costs.
 
 **Uncertainty that is not.** Parameter uncertainty in the forecast, GHE estimate intervals, and capacity measurement error.
 """),
@@ -205,7 +176,7 @@ The planner stops when the budget is exhausted or when no action or round improv
 - Random procedures use fixed seeds.
 - Source timestamps and the WHO estimate years used are shown in the dashboard.
 - `python -m py.validation` checks the interventional-study scope, disease and WHO code coverage, unique keys, finite burden, share denominators and gold-layer provenance. Warnings remain until protocol costs are approved, the disease classifier has independent blinded clinical validation, and candidate-site feasibility is verified outside the registry.
-- The methods are implemented in `py/indices.py` (cohort and burden), `py/analytics.py` (measures and scenario lab), `py/forecasting.py` (forecast) and `py/planner.py` (resource planner), with unit tests in `tests/`.
+- The methods are implemented in `py/indices.py` (cohort and burden), `py/analytics.py` (measures and scenario lab), `py/forecasting.py` (forecast) and `py/trial_planning.py` (single-trial planner), with unit tests in `tests/`.
 
 The full pipeline is rebuilt with `py -m py.build`.
 """),
