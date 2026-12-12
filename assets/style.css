@@ -217,9 +217,10 @@ body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(
 .roadmap-row small { display: block; margin-top: 5px; color: var(--ink2); line-height: 1.45; }
 .roadmap-status { width: fit-content; padding: 3px 7px; border: 1px solid var(--rule); border-radius: 999px;
   font: 500 9px var(--mono); line-height: 1.35; color: var(--ink2); background: var(--paper); }
-.roadmap-gate { margin-top: 14px; padding: 11px 13px; border-left: 3px solid var(--vermilion);
-  background: var(--paper); color: var(--ink2); font-size: 12px; }
-.roadmap-gate b { color: var(--ink); }
+.roadmap-gate { margin-top: 16px; padding-top: 12px; border-top: 1px dashed var(--rule); color: var(--ink2); font-size: 12px; }
+.roadmap-gate b { display: flex; align-items: center; gap: 8px; margin-bottom: 4px;
+  font: 500 10px var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--vermilion); }
+.roadmap-gate b::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 
 /* ---------------------------------------------------------------- methods */
 .methods-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 0 40px; align-items: start; }
@@ -344,8 +345,26 @@ body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(
 .plan-result-facts > div, .decision-protocol > div { display: grid; grid-template-columns: 1fr 1.35fr; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .plan-result-facts dt, .decision-protocol dt { color: var(--ink2); }
 .plan-result-facts dd, .decision-protocol dd { margin: 0; font-weight: 500; }
-.plan-shortfall { padding: 10px 15px; background: #f5e9df; border-left: 3px solid var(--vermilion); margin: 0 0 14px; }
-.plan-shortfall p { margin: 0; }
+/* Shortfall plate: the gap is drawn, not written. Solid = what the plan has, hatched = what it lacks. */
+.plan-gap { margin: 0 0 14px; padding: 18px 22px 14px; background: var(--card); border: 1px solid var(--line);
+  border-top: 2px solid var(--ink); border-radius: 4px 4px 10px 10px;
+  display: grid; grid-template-columns: minmax(150px, 220px) minmax(0, 1fr); gap: 6px 32px; align-items: center; }
+.gap-head { display: flex; flex-direction: column; gap: 2px; }
+.gap-kicker { font: 500 10px var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--vermilion); }
+.gap-number { font: 400 44px/1 var(--serif); color: var(--ink); font-variant-numeric: tabular-nums; }
+.gap-unit { font: 12px var(--mono); color: var(--ink2); }
+.gap-rows { display: flex; flex-direction: column; gap: 12px; }
+.gap-row { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; align-items: center; gap: 14px; }
+.gap-label { font: 500 11px var(--mono); letter-spacing: .06em; color: var(--ink2); }
+.gap-track { display: flex; height: 14px; border-right: 2px solid var(--ink); }
+.gap-have { background: var(--prussian); }
+.gap-miss { background: repeating-linear-gradient(135deg, var(--vermilion) 0 2px, transparent 2px 6px);
+  box-shadow: inset 0 0 0 1px var(--vermilion); }
+.gap-value { font: 12px var(--mono); color: var(--ink2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.gap-value b { color: var(--ink); font-weight: 600; }
+.plan-gap figcaption { grid-column: 1 / -1; margin-top: 8px; padding-top: 10px; border-top: 1px dashed var(--rule);
+  font-size: 12px; color: var(--ink2); }
+@media (max-width: 720px) { .plan-gap { grid-template-columns: 1fr; } .gap-row { grid-template-columns: 1fr; gap: 4px; } }
 .plan-shortlist > .workflow-hint { margin: 0 0 10px; }
 .plan-shortlist > .workflow-disclosure { margin: 14px 0 0; }
 .planner-chart { margin: 0 0 12px; }
@@ -366,8 +385,12 @@ body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(
 .decision-compare { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 12px; }
 .decision-compare span:not(.decision-versus) { background: #ece8df; padding: 5px 10px; border-radius: 5px; }
 .decision-versus { color: var(--ink2); }
-.decision-verdict { margin: 14px 0 24px; padding: 10px 14px; background: #f5e9df; border-left: 3px solid var(--vermilion); }
-.decision-supported { margin-bottom: 0; background: #e3efe9; border-color: var(--prussian); }
+.decision-verdict { margin: 16px 0 24px; max-width: 72ch; }
+.decision-verdict strong { display: flex; align-items: center; gap: 8px; margin-bottom: 4px;
+  font: 500 10px var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--vermilion); }
+.decision-verdict strong::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.decision-supported { margin-bottom: 0; }
+.decision-supported strong { color: var(--prussian); }
 .decision-graph-panel { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 16px; }
 .causal-figure { --dag-gap: clamp(12px, 3.5vw, 40px); margin: 0; max-width: 790px; }
 .causal-baseline, .causal-node {

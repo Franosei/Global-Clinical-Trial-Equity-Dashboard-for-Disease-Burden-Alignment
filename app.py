@@ -541,7 +541,7 @@ def evidence_roadmap_content() -> html.Section:
         ),
         html.Div([header] + body, className="roadmap-table"),
         html.Div([
-            html.B("Minimum validation gate. "),
+            html.B("Minimum validation gate"),
             html.Span(
                 "Record source owner, cohort definition, geography, observation period, refresh date, "
                 "completeness, transformation logic and independent domain review before a new measure can "
@@ -1350,25 +1350,21 @@ def _approved_budget_panel(cause, protocol, baseline, names, token):
 def _published_cost_comparison(cause, plan):
     evidence = PLANNING_BENCHMARKS["costs"]
     match = next((entry for entry in evidence["areas"] if cause in entry["diseases"]), None)
-    country = plan[plan["country_iso3"].eq(evidence["country"]) & plan["listed_sites"].gt(0)]
+    country = plan[plan["country_iso3"].eq(evidence["country"]) & plan["participants"].gt(0)]
     if not match or country.empty:
         return None
     people = int(country["participants"].sum())
     planned = int(country["cost_cents"].sum()) / 100
-    reference_people = people or 100
     comparison = pd.DataFrame([{
         "Phase": phase,
         "Published all-in site cost per participant (US$)": price,
-        "Implied U.S. site spend (US$)": price * reference_people,
+        "Implied U.S. site spend (US$)": price * people,
     } for phase, price in zip(("I", "II", "III", "IV"), match["phase_costs"], strict=True)])
-    if people:
-        context = f"The plan assigns {people:,} participants to U.S. sites at {_money(planned)} in entered costs."
-    else:
-        context = "This plan has no U.S. allocation. The comparison shows the implied site spend for 100 U.S. participants."
     return html.Details([
-        html.Summary("Compare U.S. site costs with published estimates"),
-        html.P(f"{context} The comparison uses the {match['area'].lower()} averages for U.S. industry-sponsored studies, in "
-               f"{evidence['price_year']} dollars."),
+        html.Summary("Published cost context for allocated U.S. sites"),
+        html.P(f"The plan allocates {people:,} participants to U.S. sites at {_money(planned)} in entered costs. "
+               f"The comparison uses the {match['area'].lower()} averages for U.S. industry-sponsored studies "
+               f"in {evidence['price_year']} dollars."),
         _scenario_table(comparison),
         html.P("Published averages include fixed and variable site costs. The implied spend multiplies that all-in "
                "average by the U.S. participant count shown above. Quoted prices and cost variability are outside the source data.",
@@ -1713,26 +1709,56 @@ def render_trial_plan(tab, cause_code, years, target, months, rate, budget, star
         "costs until compatible local quotes can substantiate different costs."
     )]
     feasibility_note = None
-    if short and assumptions.per_site * listed >= assumptions.target:
-        feasibility_note = html.P(
-            f"Even at full use of sites, the target would require at least {_money(assumptions.minimum_cost(assumptions.target) / 100)} "
-            "in site costs at the planning rate. A more distributed plan may require more sites."
-        )
-    elif short:
-        feasibility_note = html.P("The named-site shortlist and entered recruitment rate and window leave a capacity shortfall.")
+    if short:
+        needed = assumptions.minimum_cost(assumptions.target) if assumptions.per_site * listed >= assumptions.target else None
+        feasibility_note = _shortfall_graphic(participants, assumptions.target, assumptions.budget, needed)
     if len(gaps):
         gap_names = ", ".join(gaps["country_iso3"].head(3).map(names))
         note.append(html.P(f"Consider feasibility outreach in {gap_names}. These countries have an equity gap and no "
                            "named registry facility in the selected years."))
     return title, [
         result,
-        html.Div(feasibility_note, className="plan-shortfall") if feasibility_note else None,
+        feasibility_note,
         shortlist,
         stress_panel,
-        _published_cost_comparison(cause_code, plan),
         _approved_budget_panel(cause_code, protocol, baseline, names, token),
-        html.Details([html.Summary("Evidence behind this allocation"), *note], className="workflow-disclosure"),
+        html.Details([html.Summary("Evidence behind this allocation"), *note,
+                      _published_cost_comparison(cause_code, plan)], className="workflow-disclosure"),
     ]
+
+
+def _gap_bar(label, have, need, have_text, need_text):
+    """One scaled row: the solid part is what the plan has, the hatched part what it lacks."""
+    scale = max(have, need, 1)
+    return html.Div([
+        html.Span(label, className="gap-label"),
+        html.Div([
+            html.Span(className="gap-have", style={"width": f"{100 * min(have, need) / scale:.2f}%"}),
+            html.Span(className="gap-miss", style={"width": f"{100 * max(need - have, 0) / scale:.2f}%"}),
+        ], className="gap-track"),
+        html.Span([html.B(have_text), " of ", need_text], className="gap-value"),
+    ], className="gap-row")
+
+
+def _shortfall_graphic(participants, target, budget_cents, needed_cents):
+    """Draw the capacity shortfall as scaled bars instead of a written warning."""
+    rows = [_gap_bar("Participants", participants, target, f"{participants:,}", f"{target:,}")]
+    if needed_cents is not None:
+        rows.append(_gap_bar("Site budget", budget_cents, needed_cents,
+                             _money(budget_cents / 100), _money(needed_cents / 100)))
+    caption = ("Hatching marks what is missing. Even with every listed site recruiting at the planning rate, "
+               "reaching the target needs the full cost shown; a more distributed plan needs more sites."
+               if needed_cents is not None else
+               "Hatching marks what is missing. The named-site shortlist, recruitment rate and window "
+               "cannot reach the target.")
+    return html.Figure([
+        html.Div([html.Span("Shortfall", className="gap-kicker"),
+                  html.Span(f"{target - participants:,}", className="gap-number"),
+                  html.Span("participants below target", className="gap-unit")], className="gap-head"),
+        html.Div(rows, className="gap-rows"),
+        html.Figcaption(caption),
+    ], className="plan-gap", role="img",
+        **{"aria-label": f"{participants:,} of {target:,} participants supported"})
 
 
 def _trial_evidence_scope(cause, years):
@@ -1902,7 +1928,7 @@ def _published_causal_evidence(question, cause):
                 "The pooled change was 0 enrolments per 100 invited (95% CI −1 to +1), "
                 "across 7 trials and 11,612 people in the UK.")
     evidence = [
-        html.P([html.Strong("Randomised evidence across trial settings. "), takeaway],
+        html.P([html.Strong("Randomised evidence across trial settings"), takeaway],
                className="decision-verdict decision-supported"),
         _effect_plot("Cochrane review", *effect, 0, "Absolute change in enrolment (percentage points)"),
         html.P("The pooled effect applies to recruitment pathways represented in the review. "
@@ -1955,7 +1981,7 @@ def render_causal_question(tab, question_key, cause=None):
         *published,
     ]
     if not published:
-        verdict.append(html.P([html.Strong("Causal estimate unavailable. "),
+        verdict.append(html.P([html.Strong("Causal estimate unavailable"),
                                "This comparison needs outcomes measured at the same follow-up point "
                                "for comparable groups assigned to each strategy."],
                               className="decision-verdict", role="status"))

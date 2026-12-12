@@ -1,6 +1,6 @@
 # Disease matching validation
 
-**Status: INCOMPLETE.** Generated 2026-12-12T09:12:35+00:00. 
+**Status: INCOMPLETE.** Generated 2026-12-12T09:19:39+00:00. 
 The status becomes complete only when every disease has enough usable labels, precision and recall are estimable, reviewers are named, and the project owner records that the review was independently verified.
 
 ## Method
