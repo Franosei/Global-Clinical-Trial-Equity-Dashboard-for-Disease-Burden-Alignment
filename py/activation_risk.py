@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
+from scipy.special import ndtri
 
 from .trial_planning import TrialAssumptions
 
@@ -66,12 +67,35 @@ class RecruitmentRisk:
     median: np.ndarray
     upper: np.ndarray
     reached: float
-    budget_infeasible: float
+    recruitment_shortfall: float
+    budget_shortfall: float
+
+
+def benchmark_opening_groups(sites_by_country, benchmarks, months):
+    """Discretise country activation ramps. Uncovered countries keep the assumed opening window."""
+    matched = {iso: count for iso, count in sites_by_country.items() if count >= 2 and iso in benchmarks}
+    if not matched:
+        return (), matched
+    bins = max(3, months + 1)
+    month_edges = (np.arange(bins - 1) + 0.5) * (365.25 / 12)
+    groups = [(len(matched), np.r_[1, np.zeros(bins - 1)])]
+    assumed_sites = sum(sites_by_country.values()) - sum(matched.values())
+    if assumed_sites:
+        groups.append((assumed_sites, np.r_[np.full(3, 1 / 3), np.zeros(bins - 3)]))
+    for iso, sites in sorted(matched.items()):
+        milestones = np.asarray(benchmarks[iso]["days"], dtype=float)
+        if milestones.shape != (4,) or not np.isfinite(milestones).all() or np.any(np.diff(np.r_[0, milestones]) <= 0):
+            raise ValueError("The country activation benchmark needs four increasing positive day milestones.")
+        cumulative = np.interp(month_edges, np.r_[0, milestones], [0, 0.25, 0.5, 0.75, 1])
+        remaining = np.clip((sites * cumulative - 1) / (sites - 1), 0, 1)
+        groups.append((sites - 1, np.diff(np.r_[0, remaining, 1])))
+    return tuple(groups), matched
 
 
 def simulate_recruitment(assumptions: TrialAssumptions, sites: int, extra_delay: int = 0,
                          cost_multiplier: float = 1.0, draws: int = 4000, seed: int = 42,
-                         opening_span: int = 3, rate_multiplier: float = 1.0) -> RecruitmentRisk:
+                         opening_span: int = 3, rate_multiplier: float = 1.0,
+                         opening_groups=(), effective_rate_quantiles=None) -> RecruitmentRisk:
     """Evaluate a fixed shortlist under explicit recruitment and cost assumptions.
 
     Sites open uniformly over the opening span, with any additional delay
@@ -79,20 +103,39 @@ def simulate_recruitment(assumptions: TrialAssumptions, sites: int, extra_delay:
     the entered mean and 50% coefficient of variation. Recruitment is Poisson
     conditional on the active site rates. A common lognormal cost factor has
     median one and log standard deviation 0.15. The budget caps enrolment after
-    fixed site costs. Parameters are scenario assumptions, not fitted effects.
+    fixed site costs. Optional opening groups use historical country ramps.
+    An effective recruitment rate benchmark already includes start-up exposure,
+    so it replaces the site-opening and site-rate components for that scenario.
     """
     if (sites < 0 or extra_delay < 0 or cost_multiplier <= 0 or rate_multiplier < 0 or draws <= 0
             or not 1 <= assumptions.months <= 120 or not 1 <= opening_span <= 120):
         raise ValueError("Simulation requires valid assumptions and a recruitment window of 1–120 months.")
     if not sites:
         zero = np.zeros(assumptions.months + 1, dtype=int)
-        return RecruitmentRisk(zero, zero, zero, 0.0, 0.0)
+        budget_floor = assumptions.target * assumptions.per_participant
+        budget_shortfall = float(assumptions.budget < budget_floor)
+        return RecruitmentRisk(zero, zero, zero, 0.0, 1.0, budget_shortfall)
     rng = np.random.default_rng(seed)
-    opened = rng.multinomial(sites, [1 / opening_span] * opening_span, size=draws)
-    cohorts = rng.gamma(4.0 * opened, float(assumptions.per_site_month) * rate_multiplier / 4)
+    if effective_rate_quantiles is not None:
+        lo, median, hi = effective_rate_quantiles
+        if not 0 < lo <= median <= hi or not np.isfinite(hi) or opening_groups:
+            raise ValueError("The effective rate comparison needs compatible rate and timing inputs.")
+        z = rng.standard_normal(draws)
+        # A split lognormal matches the three published trial-level quantiles.
+        spread = np.where(z < 0, np.log(median / lo), np.log(hi / median)) / ndtri(0.75)
+        rates = sites * median * rate_multiplier * np.exp(z * spread)
+        active_rates = rates[:, None] * (np.arange(assumptions.months) >= extra_delay)
+    else:
+        if opening_groups:
+            if sum(count for count, _ in opening_groups) != sites:
+                raise ValueError("Opening groups must cover the planned site total.")
+            opened = sum(rng.multinomial(count, profile, size=draws) for count, profile in opening_groups)
+        else:
+            opened = rng.multinomial(sites, [1 / opening_span] * opening_span, size=draws)
+        cohorts = rng.gamma(4.0 * opened, float(assumptions.per_site_month) * rate_multiplier / 4)
+        month = np.arange(assumptions.months) - extra_delay
+        active_rates = cohorts.cumsum(axis=1)[:, month.clip(0, opened.shape[1] - 1)] * (month >= 0)
     shocked_cost = cost_multiplier * rng.lognormal(mean=0, sigma=0.15, size=draws)
-    month = np.arange(assumptions.months) - extra_delay
-    active_rates = cohorts.cumsum(axis=1)[:, month.clip(0, opening_span - 1)] * (month >= 0)
     arrivals = rng.poisson(active_rates).cumsum(axis=1)
     room = assumptions.budget / shocked_cost - sites * assumptions.startup
     if assumptions.per_participant:
@@ -103,5 +146,7 @@ def simulate_recruitment(assumptions: TrialAssumptions, sites: int, extra_delay:
     lower, median, upper = np.quantile(supported, [0.1, 0.5, 0.9], axis=0, method="inverted_cdf").astype(int)
     return RecruitmentRisk(
         np.r_[0, lower], np.r_[0, median], np.r_[0, upper],
-        float(np.mean(supported[:, -1] >= assumptions.target)), float(np.mean(room < 0)),
+        float(np.mean(supported[:, -1] >= assumptions.target)),
+        float(np.mean(arrivals[:, -1] < assumptions.target)),
+        float(np.mean(ceiling < assumptions.target)),
     )

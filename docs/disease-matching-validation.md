@@ -1,6 +1,6 @@
 # Disease matching validation
 
-**Status: INCOMPLETE.** Generated 2026-11-22T21:56:36+00:00. 
+**Status: INCOMPLETE.** Generated 2026-12-12T08:50:09+00:00. 
 The status becomes complete only when every disease has enough usable labels, precision and recall are estimable, reviewers are named, and the project owner records that the review was independently verified.
 
 ## Method
@@ -13,39 +13,39 @@ Precision and recall use inverse-sampling weights because classifier-negative ne
 
 | Disease | Reviewed | Near matches | Precision | Recall |
 | --- | ---: | ---: | ---: | ---: |
-| HIV/AIDS | 0 | 0 | — | — |
-| Tuberculosis | 0 | 0 | — | — |
-| Malaria | 0 | 0 | — | — |
-| Lower respiratory infections | 0 | 0 | — | — |
-| Diarrhoeal diseases | 0 | 0 | — | — |
-| Viral hepatitis | 0 | 0 | — | — |
-| Meningitis | 0 | 0 | — | — |
-| Measles | 0 | 0 | — | — |
-| Neglected tropical diseases | 0 | 0 | — | — |
-| Maternal conditions | 0 | 0 | — | — |
-| Neonatal conditions | 0 | 0 | — | — |
-| Trachea, bronchus and lung cancers | 0 | 0 | — | — |
-| Breast cancer | 0 | 0 | — | — |
-| Cervical cancer | 0 | 0 | — | — |
-| Colorectal cancer | 0 | 0 | — | — |
-| Liver cancer | 0 | 0 | — | — |
-| Stomach cancer | 0 | 0 | — | — |
-| Prostate cancer | 0 | 0 | — | — |
-| Ischaemic heart disease | 0 | 0 | — | — |
-| Stroke | 0 | 0 | — | — |
-| Hypertensive heart disease | 0 | 0 | — | — |
-| Diabetes mellitus | 0 | 0 | — | — |
-| Kidney diseases | 0 | 0 | — | — |
-| Chronic obstructive pulmonary disease | 0 | 0 | — | — |
-| Asthma | 0 | 0 | — | — |
-| Depressive disorders | 0 | 0 | — | — |
-| Anxiety disorders | 0 | 0 | — | — |
-| Alzheimer's disease and dementias | 0 | 0 | — | — |
-| Cirrhosis of the liver | 0 | 0 | — | — |
-| Road traffic injuries | 0 | 0 | — | — |
-| Self-harm | 0 | 0 | — | — |
-| Sickle cell disease | 0 | 0 | — | — |
-| Congenital anomalies | 0 | 0 | — | — |
+| HIV/AIDS | 14 | 5 | 100.0% | 92.5% |
+| Tuberculosis | 16 | 6 | 90.0% | 97.0% |
+| Malaria | 11 | 1 | 100.0% | 100.0% |
+| Lower respiratory infections | 19 | 10 | 77.8% | 47.7% |
+| Diarrhoeal diseases | 20 | 10 | 60.0% | 100.0% |
+| Viral hepatitis | 14 | 4 | 100.0% | 98.2% |
+| Meningitis | 13 | 5 | 75.0% | 98.0% |
+| Measles | 20 | 10 | 100.0% | 79.6% |
+| Neglected tropical diseases | 18 | 8 | 100.0% | 93.4% |
+| Maternal conditions | 20 | 10 | 100.0% | 84.3% |
+| Neonatal conditions | 19 | 9 | 100.0% | 70.2% |
+| Trachea, bronchus and lung cancers | 18 | 8 | 100.0% | 100.0% |
+| Breast cancer | 19 | 9 | 100.0% | 94.7% |
+| Cervical cancer | 20 | 10 | 100.0% | 72.2% |
+| Colorectal cancer | 13 | 3 | 100.0% | 100.0% |
+| Liver cancer | 20 | 10 | 90.0% | 61.8% |
+| Stomach cancer | 20 | 10 | 90.0% | 84.9% |
+| Prostate cancer | 17 | 7 | 100.0% | 100.0% |
+| Ischaemic heart disease | 18 | 9 | 100.0% | 92.1% |
+| Stroke | 18 | 9 | 100.0% | 94.5% |
+| Hypertensive heart disease | 15 | 10 | 100.0% | 100.0% |
+| Diabetes mellitus | 19 | 9 | 100.0% | 94.7% |
+| Kidney diseases | 19 | 10 | 77.8% | 76.7% |
+| Chronic obstructive pulmonary disease | 19 | 10 | 100.0% | 71.1% |
+| Asthma | 12 | 2 | 100.0% | 100.0% |
+| Depressive disorders | 18 | 10 | 50.0% | 94.9% |
+| Anxiety disorders | 20 | 10 | 0.0% | 0.0% |
+| Alzheimer's disease and dementias | 20 | 10 | 90.0% | 100.0% |
+| Cirrhosis of the liver | 18 | 9 | 100.0% | 80.0% |
+| Road traffic injuries | 20 | 10 | 100.0% | 37.0% |
+| Self-harm | 19 | 9 | 90.0% | 100.0% |
+| Sickle cell disease | 11 | 1 | 100.0% | 98.9% |
+| Congenital anomalies | 11 | 10 | 100.0% | 16.4% |
 
 ## Published matching rules
 

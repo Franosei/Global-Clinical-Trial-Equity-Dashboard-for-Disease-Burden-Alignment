@@ -60,3 +60,17 @@ def test_capacity_and_budget_shortfalls_do_not_generate_sites():
         assert plan["participants"].sum() == 0
         assert plan["sites"].sum() == 0
         assert plan["cost_cents"].sum() == 0
+
+
+def test_fractional_benchmark_rate_is_pooled_across_country_sites():
+    baseline = pd.DataFrame({"country_iso3": ["AAA"], "burden_share": [1], "trial_share": [0]})
+    candidates = pd.Series({"AAA": 10})
+
+    yearly = TrialAssumptions(25, 12, Decimal("0.16"), 10000, 100, 10)
+    plan = allocate_trial(baseline, candidates, yearly).iloc[0]
+    assert yearly.affordable(10) == 19
+    assert plan["participants"] == 19 and plan["sites"] == 10
+
+    monthly = TrialAssumptions(25, 1, Decimal("0.26"), 10000, 100, 10)
+    plan = allocate_trial(baseline, candidates, monthly).iloc[0]
+    assert plan["participants"] == 2 and plan["sites"] == 8

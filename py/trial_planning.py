@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from decimal import Decimal
+from math import ceil
 
 import numpy as np
 import pandas as pd
@@ -19,18 +20,20 @@ class TrialAssumptions:
     per_participant: int
 
     @property
-    def per_site(self) -> int:
-        return int(self.per_site_month * self.months)
+    def per_site(self) -> Decimal:
+        return self.per_site_month * self.months
+
+    def sites_for(self, participants: int) -> int:
+        return ceil(Decimal(participants) / self.per_site) if participants else 0
 
     def minimum_cost(self, participants: int) -> int:
         if participants and not self.per_site:
-            raise ValueError("The assumed rate and period yield fewer than one person per site.")
-        sites = (participants + self.per_site - 1) // self.per_site if participants else 0
-        return sites * self.startup + participants * self.per_participant
+            raise ValueError("A positive recruitment rate is needed to support enrolment.")
+        return self.sites_for(participants) * self.startup + participants * self.per_participant
 
     def affordable(self, total_sites: int) -> int:
         """Find the enrolment ceiling given the budget and the site shortlist."""
-        lower, upper = 0, min(self.target, self.per_site * total_sites)
+        lower, upper = 0, min(self.target, int(self.per_site * total_sites))
         while lower < upper:
             middle = (lower + upper + 1) // 2
             if self.minimum_cost(middle) <= self.budget:
@@ -57,8 +60,11 @@ def allocate_trial(baseline: pd.DataFrame, site_counts: pd.Series, assumptions: 
     plan["gap"] = plan["burden_share"] - plan["trial_share"].fillna(0)
     plan = plan.sort_values(["gap", "burden_share", "country_iso3"], ascending=[False, False, True])
     site_counts = plan["listed_sites"].to_numpy()
-    can_host = site_counts > 0
-    total = assumptions.affordable(int(site_counts.sum()))
+    site_size = assumptions.per_site
+    country_capacities = np.array([int(int(count) * site_size) for count in site_counts])
+    can_host = country_capacities > 0
+    eligible_sites = int(site_counts[can_host].sum())
+    total = min(assumptions.affordable(eligible_sites), int(country_capacities.sum()))
     weights = np.where(can_host, plan["gap"].clip(lower=0), 0.0)
     if not weights.any():
         weights = np.where(can_host, plan["burden_share"], 0.0)
@@ -66,21 +72,24 @@ def allocate_trial(baseline: pd.DataFrame, site_counts: pd.Series, assumptions: 
 
     assigned = np.zeros(len(plan), dtype=int)
     if total:
-        site_size = assumptions.per_site
-        max_sites = min(total, int(site_counts.sum()))
+        # Allow for fractional accrual across sites and country-level rounding.
+        max_sites = min(assumptions.sites_for(total + int(can_host.sum())), eligible_sites)
         if assumptions.startup:
             max_sites = min(max_sites, (assumptions.budget - total * assumptions.per_participant) // assumptions.startup)
-        usable = np.zeros(len(plan), dtype=int)
+        activated = np.zeros(len(plan), dtype=int)
+        capacity = np.zeros(len(plan), dtype=float)
         for _ in range(max_sites):
             # Each site's contribution to the country quota diminishes as sites are added.
             # All sites have the same assumed unit costs, so use the largest gains first.
-            available = site_counts * site_size > usable
-            gains = np.where(available, np.clip(goals - usable, 0, site_size), -1)
+            available = can_host & (site_counts > activated)
+            gains = np.where(available, np.clip(goals - capacity, 0, float(site_size)), -1)
             country = int(np.argmax(gains))
-            if gains[country] == 0 and usable.sum() >= total:
+            if gains[country] == 0 and sum(int(int(n) * site_size) for n in activated) >= total:
                 break
-            usable[country] += site_size
+            activated[country] += 1
+            capacity[country] = float(int(activated[country]) * site_size)
 
+        usable = np.array([int(int(n) * site_size) for n in activated])
         assigned = np.minimum(usable, goals)
         remaining = total - int(assigned.sum())
         spare = usable - assigned
@@ -88,6 +97,6 @@ def allocate_trial(baseline: pd.DataFrame, site_counts: pd.Series, assumptions: 
         assigned += added
 
     plan["participants"] = assigned
-    plan["sites"] = (assigned + assumptions.per_site - 1) // assumptions.per_site if assumptions.per_site else 0
+    plan["sites"] = [assumptions.sites_for(int(n)) for n in assigned]
     plan["cost_cents"] = plan["sites"] * assumptions.startup + plan["participants"] * assumptions.per_participant
     return plan.reset_index()

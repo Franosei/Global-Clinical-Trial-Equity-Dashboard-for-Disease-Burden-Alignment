@@ -1,0 +1,5 @@
+review_id,classifier_prediction,sampling_stratum,stratum_population,stratum_sample_size,sample_weight
+r0,True,classifier_positive,4,2,2
+r1,True,classifier_positive,4,2,2
+r2,False,classifier_negative,16,2,8
+r3,False,classifier_negative,16,2,8

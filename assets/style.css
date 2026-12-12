@@ -23,9 +23,11 @@ body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(
 /* Pinned to the top so disease, years and chapters are always in reach. */
 .control-bar { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 28px;
   height: var(--bar-h); background: var(--paper); border-bottom: 1px solid var(--ink); }
-/* Full-width paper behind the bar, without clipping the dropdown list below it. */
-.control-bar::before { content: ''; position: absolute; top: 0; bottom: -1px; left: -100vmax; right: -100vmax;
-  background: var(--paper); border-bottom: 1px solid var(--ink); z-index: -1; }
+/* Full-width paper and ink rule behind the bar. A border-image outset paints
+   past the page edges without adding scrollable width (an oversized
+   pseudo-element made the page scroll sideways), and nothing is clipped, so
+   the dropdown list below the bar stays visible. */
+.control-bar { border-image: linear-gradient(to top, var(--ink) 1px, var(--paper) 1px) fill 0 / 0 / 0 100vmax; }
 .bar-brand { font-family: var(--serif); font-size: 19px; font-weight: 600; letter-spacing: -0.01em; white-space: nowrap; }
 .bar-field { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .bar-label { font-family: var(--mono); font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--ink2); }
@@ -111,6 +113,22 @@ body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(
 .fig-no { font-family: var(--mono); font-size: 10px; letter-spacing: 0.06em; color: var(--vermilion); text-transform: uppercase; flex: none; }
 .fig-head h3, .table-block h3 { font-family: var(--serif); font-size: 19px; font-weight: 500; letter-spacing: -0.01em; margin: 0; line-height: 1.25; }
 .fig figcaption { font-size: 12.5px; color: var(--ink2); line-height: 1.5; max-width: 80ch; padding: 4px 0 2px; }
+
+/* Atlas plates: each chart is a centred plate with an ink head rule, the
+   figure number as an outlined tag, the title and how to read it, then a
+   short rust mark that separates the reading notes from the chart. */
+.fig { display: flex; flex-direction: column; border-top: 2px solid var(--ink); border-radius: 4px 4px 10px 10px;
+  padding: 22px 26px 16px; }
+.fig > .fig-head { flex-direction: column; align-items: center; text-align: center; gap: 8px; }
+.fig > .fig-head .fig-no { border: 1px solid currentColor; border-radius: 999px; padding: 2px 10px 1px;
+  font-size: 9.5px; letter-spacing: 0.16em; line-height: 1.6; }
+.fig > .fig-head h3 { font-size: 21px; max-width: 34ch; text-wrap: balance; }
+.fig > figcaption { margin: 4px auto 0; max-width: 68ch; text-align: center; text-wrap: pretty; }
+.fig > figcaption::after { content: ''; display: block; width: 32px; height: 2px; margin: 14px auto 2px;
+  background: var(--vermilion); }
+.fig-plot { flex: 1 1 auto; display: flex; flex-direction: column; justify-content: center; min-height: 0; }
+.fig-plot > div, .fig-plot .dash-graph { width: 100%; }
+.fig > .chart-x-title { margin-top: 2px; }
 .aside-title { font-family: var(--serif); font-size: 19px; font-weight: 500; color: var(--ink); padding-bottom: 10px; margin-bottom: 8px;
   border-bottom: 1px solid var(--line); }
 .narrative { font-size: 13px; color: var(--ink2); }
@@ -330,6 +348,8 @@ body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(
 .plan-shortfall p { margin: 0; }
 .plan-shortlist > .workflow-hint { margin: 0 0 10px; }
 .plan-shortlist > .workflow-disclosure { margin: 14px 0 0; }
+.planner-chart { margin: 0 0 12px; }
+.chart-x-title { color: var(--ink2); font: 12px/1.4 var(--mono); text-align: center; }
 .activation-controls .money-input { width: min(100%, 270px); }
 .activation-controls .dash-checklist { margin-top: 12px; }
 .activation-controls input[type="checkbox"] { margin-right: 7px; accent-color: var(--prussian); }

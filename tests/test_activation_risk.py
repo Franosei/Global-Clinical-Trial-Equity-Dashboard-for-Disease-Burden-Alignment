@@ -3,7 +3,7 @@ from decimal import Decimal
 import numpy as np
 import pandas as pd
 
-from py.activation_risk import screen_sites, simulate_recruitment
+from py.activation_risk import benchmark_opening_groups, screen_sites, simulate_recruitment
 from py.trial_planning import TrialAssumptions
 
 
@@ -51,6 +51,41 @@ def test_recruitment_simulation_quantifies_timing_and_budget_risk():
     assert np.all(np.diff(baseline.median) >= 0)
     assert baseline.upper[-1] == assumptions.target
     assert 0 < delayed.reached < baseline.reached < fast.reached < 1
-    assert costlier.reached == 0 and costlier.budget_infeasible > 0
+    assert costlier.reached == 0 and costlier.budget_shortfall == 1
+    assert delayed.recruitment_shortfall > baseline.recruitment_shortfall
+    assert baseline.budget_shortfall == delayed.budget_shortfall
     assert delayed.upper[2] == 0
     assert not simulate_recruitment(assumptions, 0).upper.any()
+
+
+def test_benchmark_activation_covers_only_comparable_country_plans():
+    benchmarks = {"GBR": {"days": [27, 63, 129, 210]}, "FRA": {"days": [16, 38, 66, 113]}}
+    assumptions = TrialAssumptions(200, 6, Decimal("1"), 100_000, 100, 100)
+    groups, matched = benchmark_opening_groups({"GBR": 30, "FRA": 1, "USA": 9}, benchmarks, assumptions.months)
+
+    assert matched == {"GBR": 30}
+    assert sum(count for count, _ in groups) == 40
+    assert groups[0][1][0] == 1
+    assert all(np.isclose(profile.sum(), 1) and (profile >= 0).all() for _, profile in groups)
+    assert groups[-1][1][-1] > 0  # Some openings occur beyond the simulated recruitment window.
+    staggered = simulate_recruitment(assumptions, 40)
+    benchmarked = simulate_recruitment(assumptions, 40, opening_groups=groups)
+    assert benchmarked.median[-1] < staggered.median[-1]
+
+
+def test_effective_stroke_rate_incorporates_between_trial_variability():
+    assumptions = TrialAssumptions(500, 10, Decimal("1"), 100_000, 100, 100)
+    benchmarked = simulate_recruitment(assumptions, 40, effective_rate_quantiles=(0.16, 0.26, 0.43))
+    assert abs(benchmarked.median[-1] - 0.26 * 40 * 10) <= 4
+    assert benchmarked.lower[-1] < 0.16 * 40 * 10 < benchmarked.upper[-1]
+    assert benchmarked.upper[-1] > 0.43 * 40 * 10
+
+
+def test_published_baseline_can_be_stressed_without_reapplying_normal_opening_delays():
+    assumptions = TrialAssumptions(500, 6, Decimal("1"), 100_000, 100, 100)
+    published = simulate_recruitment(assumptions, 40, effective_rate_quantiles=(0.37,) * 3)
+    stressed = simulate_recruitment(assumptions, 40, effective_rate_quantiles=(0.37,) * 3,
+                                    extra_delay=2, rate_multiplier=0.75)
+    assert abs(published.median[-1] - 0.37 * 40 * 6) < 2
+    assert abs(stressed.median[-1] - 0.37 * 0.75 * 40 * 4) < 2
+    assert stressed.upper[2] == 0

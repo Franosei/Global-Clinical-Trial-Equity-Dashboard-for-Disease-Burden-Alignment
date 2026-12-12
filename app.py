@@ -29,7 +29,7 @@ from py.analytics import (
     sites_to_parity,
     theil_index,
 )
-from py.activation_risk import screen_sites, simulate_recruitment
+from py.activation_risk import benchmark_opening_groups, screen_sites, simulate_recruitment
 from py.approved_allocation import allocate_protocol, read_approved_plans, usd_cents
 from py.enrolment import read_snapshot as read_enrolment, snapshot_path as enrolment_path
 from py.enrolment_model import analyse as analyse_enrolment
@@ -52,6 +52,7 @@ WHO_PATH = ROOT / "data" / "clean" / "who_daly_selected.parquet"
 FACILITIES_PATH = ROOT / "data" / "clean" / "ctgov_facilities.parquet"
 RESOURCES_PATH = ROOT / "data" / "clean" / "country_resources.parquet"
 CFG = yaml.safe_load((ROOT / "config" / "sources.yaml").read_text(encoding="utf-8"))
+PLANNING_BENCHMARKS = yaml.safe_load((ROOT / "config" / "planning_benchmarks.yaml").read_text(encoding="utf-8"))
 POLL_MS = int(CFG.get("live", {}).get("dashboard_poll_seconds", 300)) * 1000
 FRESHNESS_WARNING_HOURS = int(CFG.get("live", {}).get("freshness_warning_hours", 36))
 FORECAST_HORIZON = int(CFG.get("live", {}).get("forecast_horizon_years", 3))
@@ -144,22 +145,26 @@ def _base_figure(title: str | None = None) -> go.Figure:
 
 
 def style_figure(figure: go.Figure, height: int = 380) -> go.Figure:
-    """Print-like chart styling: no boxes, dotted value grid, monospaced labels."""
+    """Print-like chart styling: no boxes, dotted value grid, monospaced labels.
+
+    The right margin balances the left axis gutter, and the legend is
+    centred, so every plot sits in the middle of its panel.
+    """
     figure.update_layout(
         height=height,
-        margin=dict(l=6, r=18, t=30, b=6),
+        margin=dict(l=8, r=40, t=42, b=38),
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
         font=dict(family=MONO, color=INK2, size=11),
         hoverlabel=dict(bgcolor=PAPER, bordercolor=INK, font=dict(family=MONO, color=INK, size=11)),
-        legend=dict(orientation="h", yanchor="bottom", y=1.0, xanchor="left", x=0,
-                    font=dict(size=10, color=INK2), bgcolor="rgba(0,0,0,0)"),
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="center", x=0.5, traceorder="normal",
+                    font=dict(size=11, color=INK2), bgcolor="rgba(0,0,0,0)"),
         bargap=0.45,
     )
     figure.update_xaxes(showgrid=False, zeroline=False, linecolor=RULE, ticks="outside", tickcolor=RULE,
-                        ticklen=4, title_font=dict(size=10, color=FAINT))
+                        ticklen=4, automargin=True, title_font=dict(size=11, color=INK2))
     figure.update_yaxes(gridcolor=GRID, griddash="dot", zeroline=False, showline=False,
-                        title_font=dict(size=10, color=FAINT))
+                        automargin=True, title_standoff=8, title_font=dict(size=11, color=INK2))
     return figure
 
 
@@ -182,13 +187,16 @@ def ledger_item(label: str, value_id: str, detail_id: str | None = None, detail:
     ], className="ledger-item")
 
 
-def figure_block(number: int | None, title: str | html.Span, caption: str, graph_id: str) -> html.Figure:
+def figure_block(number: int | None, title: str | html.Span, caption: str, graph_id: str,
+                 x_title: str | None = None) -> html.Figure:
     """A chart panel: title, then how to read it, then the chart."""
     heading = [html.Span(f"Fig. {number:02d}", className="fig-no")] if number is not None else []
     return html.Figure([
         html.Div([*heading, html.H3(title)], className="fig-head"),
         html.Figcaption(caption),
-        dcc.Loading(dcc.Graph(id=graph_id, config={"displayModeBar": False}), type="dot", color=VERMILION),
+        dcc.Loading(dcc.Graph(id=graph_id, config={"displayModeBar": False}), type="dot", color=VERMILION,
+                    parent_className="fig-plot"),
+        html.Div(x_title, className="chart-x-title") if x_title else None,
     ], className="fig")
 
 
@@ -342,7 +350,7 @@ def _money(value: float) -> str:
 TRIAL_FIELDS = (
     ("Enrolment target", "trial-target", 300, 1, 1, "Participants for this trial"),
     ("Recruitment window (months)", "trial-months", 12, 1, 1, "Months from the planned launch to the enrolment deadline"),
-    ("Participants per site per month", "trial-rate", 1, 0, 0.1, "Use a rate from comparable trials or site feasibility"),
+    ("Local rate override (optional)", "trial-rate-override", None, 0, 0.01, "Participants per open site per month"),
     ("Site budget (US$)", "trial-budget", 2_500_000, 0, 1000, "Amount available for site costs"),
     ("Start-up cost per site (US$)", "trial-startup", PLANNER.get("study_startup_cost", 25_000), 0, 1000,
      "One-time cost for each site"),
@@ -358,6 +366,7 @@ def trial_plan_content() -> list:
                 html.Label(label, htmlFor=input_id),
                 dcc.Input(id=input_id, type="number", min=minimum, step=step, value=value,
                           max=120 if input_id == "trial-months" else None,
+                          placeholder="Use published rate" if input_id == "trial-rate-override" else None,
                           debounce=True, className="money-input", persistence_type="session"),
                 html.Small(note),
             ], className="planner-field")
@@ -371,7 +380,9 @@ def trial_plan_content() -> list:
                    className="workflow-intro"),
         ], className="workflow-header"),
         html.Div([
-            html.Section([html.H2("Enrolment assumptions"), fields(TRIAL_FIELDS[:3])], className="workflow-card"),
+            html.Section([html.H2("Enrolment assumptions"), fields(TRIAL_FIELDS[:3]),
+                          html.P(id="trial-rate-source", className="workflow-hint", role="status")],
+                         className="workflow-card"),
             html.Section([html.H2("Site budget and costs"), fields(TRIAL_FIELDS[3:]),
                           html.P("These estimates use common site costs. Budget for central trial costs separately.",
                                  className="workflow-hint")], className="workflow-card"),
@@ -402,6 +413,27 @@ def trial_plan_content() -> list:
 )
 def trial_assumption_scope(cause_code):
     return [cause_code] * (len(TRIAL_FIELDS) + 2)
+
+
+def _recruitment_benchmark(cause):
+    evidence = PLANNING_BENCHMARKS["recruitment"]
+    if cause in evidence["disease"]:
+        return evidence["disease"][cause]
+    return next((row for row in evidence["therapeutic"] if cause in row["diseases"]), evidence["industry"])
+
+
+@callback(
+    Output("trial-rate-source", "children"), Input("cause", "value"), Input("trial-rate-override", "value"),
+)
+def trial_rate_source(cause, override):
+    benchmark = _recruitment_benchmark(cause)
+    rate = benchmark["median"]
+    label = benchmark["label"]
+    if override is not None:
+        return [f"Using your override of {override:g} participants per open site per month. Published comparison: ",
+                html.A(f"{label}, {rate:.2f}", href=benchmark["source"]), "."]
+    return [html.Strong(f"Using {rate:.2f} participants per site per month. "),
+            html.A(label, href=benchmark["source"]), f". {benchmark['cohort']}."]
 
 
 METHOD_PARAMS = {
@@ -805,7 +837,7 @@ def exploration_tabs() -> dcc.Tabs:
                 figure_block(2, "The largest gaps", "Additional placements each country would need to reach parity on its own. Each figure assumes no other country changes, so they do not add up.", "priority-bars"),
             ], className="spread spread-2-1"),
             html.Div([
-                figure_block(3, "Burden against trials, country by country", "Each circle is a country, sized by burden. On the dotted diagonal trials match burden exactly; below it, a country is under-researched. Both axes are logarithmic.", "alignment-scatter"),
+                figure_block(3, "Burden against trials, country by country", "Each circle is a country, sized by burden. On the dotted diagonal trials match burden exactly; below it, a country is under-researched. Both axes are logarithmic.", "alignment-scatter", "Share of burden"),
                 figure_block(4, "Countries by equity band", "Count of countries in each band of the equity ratio, from critical (under half their fair share) to high (over double).", "er-distribution"),
             ], className="spread spread-1-1"),
         ]),
@@ -813,7 +845,7 @@ def exploration_tabs() -> dcc.Tabs:
             html.Div([
                 figure_block(None, html.Span(id="forecast-disease-title"),
                              "Annual interventional study-country placements. The shaded band shows the 80% target range.",
-                             "forecast-chart"),
+                             "forecast-chart", "Trial start year"),
                 html.Aside([html.Div("Forecast by year", className="aside-title"), html.Div(id="forecast-readout", className="narrative")], className="aside"),
             ], className="spread spread-2-1"),
         ]),
@@ -830,7 +862,7 @@ def exploration_tabs() -> dcc.Tabs:
             ], className="ledger ledger-3"),
             html.Div([
                 figure_block(6, "Where the new placements go", "Top recipients under the chosen rule.", "allocation-bars"),
-                figure_block(7, "Equity ratio before and after", "The twenty highest-burden countries. Grey shows the baseline and teal shows the result. The dotted line marks parity.", "scenario-comparison"),
+                figure_block(7, "Equity ratio before and after", "The twenty highest-burden countries. Grey shows the baseline and teal shows the result. The dotted line marks parity.", "scenario-comparison", "Equity ratio (log scale)"),
             ], className="spread spread-1-1"),
         ]),
         chapter("Enrolment", "enrolment", enrolment_tab_content()),
@@ -1058,7 +1090,7 @@ def render_dashboard(cause_code: str, years: list[int], extra_sites: int, strate
                                     selected["trial_sites"], selected["burden_share"]]),
         hovertemplate="<b>%{customdata[0]}</b><br>Equity ratio %{customdata[1]:.2f}<br>Placements %{customdata[2]:,.0f}"
                       "<br>Burden share %{customdata[3]:.2%}<extra></extra>",
-        colorbar=dict(orientation="h", x=0, xanchor="left", y=-0.02, yanchor="top", len=0.42, thickness=7,
+        colorbar=dict(orientation="h", x=0.5, xanchor="center", y=-0.02, yanchor="top", len=0.46, thickness=7,
                       outlinewidth=0, tickvals=[-3, -2, -1, 0, 1, 2, 3],
                       ticktext=["0.125", "0.25", "0.5", "parity", "2", "4", "8"], tickfont=dict(size=10, color=INK2)),
     ))
@@ -1094,15 +1126,22 @@ def render_dashboard(cause_code: str, years: list[int], extra_sites: int, strate
             hovertemplate="<b>%{customdata[0]}</b><br>Burden share %{x:.2%}<br>Trial share %{customdata[1]:.2%}"
                           "<br>Equity ratio %{customdata[2]:.2f}<extra></extra>"))
     span_low, span_high = np.log10(low), np.log10(high)
-    for row in plotted.nlargest(6, "burden_share").itertuples():
-        # Labels on the right half of the chart sit to the left of their circle.
-        right_half = np.log10(row.burden_share) > span_low + 0.6 * (span_high - span_low)
-        scatter.add_annotation(x=np.log10(row.burden_share), y=np.log10(row.y), text=row.country_name, showarrow=False,
-                               xanchor="right" if right_half else "left",
-                               xshift=-(row.size / 2 + 4) if right_half else row.size / 2 + 4,
-                               font=dict(family=MONO, size=10, color=INK))
+    # The largest-burden countries cluster in one corner, so their labels are set in a
+    # column to the left of the cluster, spaced apart, with a leader line to each circle.
+    labelled = plotted.nlargest(6, "burden_share").assign(
+        lx=lambda d: np.log10(d["burden_share"]), ly=lambda d: np.log10(d["y"])).sort_values("ly", ascending=False)
+    column_x = max(labelled["lx"].min() - 0.18 * (span_high - span_low), span_low + 0.05 * (span_high - span_low))
+    gap = 0.075 * (np.log10(high) - np.log10(floor))
+    previous = None
+    for row in labelled.itertuples():
+        label_y = row.ly if previous is None else min(row.ly, previous - gap)
+        previous = label_y
+        scatter.add_annotation(x=row.lx, y=row.ly, ax=column_x, ay=label_y, axref="x", ayref="y",
+                               text=row.country_name, showarrow=True, arrowhead=0, arrowwidth=0.8,
+                               arrowcolor=INK2, standoff=row.size / 2 + 1, xanchor="right",
+                               font=dict(family=MONO, size=10, color=INK), bgcolor=PAPER, borderpad=1)
     ticks = [v for v in (1e-5, 1e-4, 1e-3, 1e-2, 1e-1, 1) if low <= v <= high]
-    scatter.update_xaxes(type="log", title="Share of burden", tickvals=ticks, ticktext=[_pct_tick(v) for v in ticks],
+    scatter.update_xaxes(type="log", tickvals=ticks, ticktext=[_pct_tick(v) for v in ticks],
                          range=[span_low, span_high])
     y_ticks = [v for v in ticks if v > floor * 2]
     scatter.update_yaxes(type="log", title="Share of trials", tickvals=[floor] + y_ticks,
@@ -1154,7 +1193,7 @@ def render_dashboard(cause_code: str, years: list[int], extra_sites: int, strate
     compare_fig.add_vline(x=1, line=dict(color=INK, width=1, dash="dot"))
     er_top = max(2.0, float(compare[["before", "after"]].max().max()) * 1.3)
     er_ticks = [v for v in (1 / 16, 1 / 8, 1 / 4, 1 / 2, 1, 2, 4, 8, 16, 32) if v <= er_top]
-    compare_fig.update_xaxes(type="log", title="Equity ratio (log scale)", range=[np.log10(er_floor * 0.8), np.log10(er_top)],
+    compare_fig.update_xaxes(type="log", range=[np.log10(er_floor * 0.8), np.log10(er_top)],
                              tickvals=er_ticks, ticktext=["≈0" if v == er_floor else f"{v:g}" for v in er_ticks])
     style_figure(compare_fig, 440).update_yaxes(showgrid=False)
 
@@ -1308,17 +1347,147 @@ def _approved_budget_panel(cause, protocol, baseline, names, token):
                         className="workflow-disclosure")
 
 
-def _recruitment_scenarios(assumptions, active_sites):
+def _published_cost_comparison(cause, plan):
+    evidence = PLANNING_BENCHMARKS["costs"]
+    match = next((entry for entry in evidence["areas"] if cause in entry["diseases"]), None)
+    country = plan[plan["country_iso3"].eq(evidence["country"]) & plan["listed_sites"].gt(0)]
+    if not match or country.empty:
+        return None
+    people = int(country["participants"].sum())
+    planned = int(country["cost_cents"].sum()) / 100
+    reference_people = people or 100
+    comparison = pd.DataFrame([{
+        "Phase": phase,
+        "Published all-in site cost per participant (US$)": price,
+        "Implied U.S. site spend (US$)": price * reference_people,
+    } for phase, price in zip(("I", "II", "III", "IV"), match["phase_costs"], strict=True)])
+    if people:
+        context = f"The plan assigns {people:,} participants to U.S. sites at {_money(planned)} in entered costs."
+    else:
+        context = "This plan has no U.S. allocation. The comparison shows the implied site spend for 100 U.S. participants."
+    return html.Details([
+        html.Summary("Compare U.S. site costs with published estimates"),
+        html.P(f"{context} The comparison uses the {match['area'].lower()} averages for U.S. industry-sponsored studies, in "
+               f"{evidence['price_year']} dollars."),
+        _scenario_table(comparison),
+        html.P("Published averages include fixed and variable site costs. The implied spend multiplies that all-in "
+               "average by the U.S. participant count shown above. Quoted prices and cost variability are outside the source data.",
+               className="workflow-hint"),
+        html.A("TEConomy / PhRMA site-cost study, table 3", href=evidence["source"]),
+    ], className="workflow-disclosure")
+
+
+def _country_activation_comparison(plan, names):
+    activation = PLANNING_BENCHMARKS["activation"]
+    evidence = activation["countries"]
+    matches = plan[plan["country_iso3"].isin(evidence) & plan["listed_sites"].gt(0)]
+    if matches.empty:
+        return None
+    comparison = pd.DataFrame([{
+        "Candidate country": names.get(row.country_iso3, row.country_iso3),
+        "Eligible sites": row.listed_sites,
+        "Sites in this plan": row.sites,
+        "Median days to half open": evidence[row.country_iso3]["days"][1],
+        "Median days to full opening": evidence[row.country_iso3]["days"][3],
+    } for row in matches.itertuples()]).sort_values("Median days to full opening")
+    return html.Details([
+        html.Summary("Compare historical opening times in candidate countries"),
+        html.P("Times are measured from a country's first site opening in the 2024 commercial phase II–III benchmark.",
+               className="workflow-hint"),
+        _scenario_table(comparison),
+        html.A("ABPI activation benchmarks, appendix 3", href=activation["source"]),
+    ], className="workflow-disclosure")
+
+
+def _planner_chart(figure, height, x_title):
+    style_figure(figure, height).update_layout(showlegend=True, margin=dict(b=26))
+    return html.Figure([
+        dcc.Graph(figure=figure, responsive=True, style={"height": f"{height}px"},
+                  config={"displayModeBar": False}),
+        html.Figcaption(x_title, className="chart-x-title"),
+    ], className="planner-chart")
+
+
+def _recruitment_scenarios(assumptions, cause, sites_by_country, use_benchmark):
+    active_sites = sum(sites_by_country.values())
     if not active_sites:
         return None, html.P("The current allocation opens zero sites. Change the assumptions or review the site screen "
                             "to evaluate a recruitment trajectory.", role="status")
 
-    cases = [
-        ("Staggered opening", PRUSSIAN, "solid", simulate_recruitment(assumptions, active_sites)),
-        ("All open in month 1", PLUM, "dot", simulate_recruitment(assumptions, active_sites, opening_span=1)),
-        ("Delayed, slower and costlier", VERMILION, "dash",
-         simulate_recruitment(assumptions, active_sites, extra_delay=2, cost_multiplier=1.25, rate_multiplier=0.75)),
+    rate = _recruitment_benchmark(cause)
+    median = rate["median"]
+    lo, hi = rate.get("trial_iqr", (median, median))
+    quantiles = (lo, median, hi)
+    published = simulate_recruitment(assumptions, active_sites, effective_rate_quantiles=quantiles)
+    if use_benchmark:
+        cases = [("Published rate", PRUSSIAN, "solid", published)]
+        stress = simulate_recruitment(assumptions, active_sites, extra_delay=2, cost_multiplier=1.25,
+                                      rate_multiplier=0.75, effective_rate_quantiles=quantiles)
+        for comparator, colour, dash in zip(rate.get("comparisons", ()), (PLUM, "#4F5C53"), ("dot", "longdash")):
+            cases.append((comparator["label"], colour, dash, simulate_recruitment(
+                assumptions, active_sites, effective_rate_quantiles=(comparator["median"],) * 3,
+            )))
+    else:
+        cases = [
+            ("Staggered opening", PRUSSIAN, "solid", simulate_recruitment(assumptions, active_sites)),
+            ("All open in month 1", PLUM, "dot", simulate_recruitment(assumptions, active_sites, opening_span=1)),
+            ("Published rate", "#4F5C53", "longdash", published),
+        ]
+        stress = simulate_recruitment(assumptions, active_sites, extra_delay=2, cost_multiplier=1.25,
+                                      rate_multiplier=0.75)
+    cases.append(("Delayed, slower and costlier", VERMILION, "dash", stress))
+    benchmark_notes = [
+        html.P(f"{rate['label']} uses {rate['cohort']}. The published median is {median:.2f} "
+               "participants per listed site per month, averaged over the recruitment period."),
+        html.P(f"The effective rate distribution matches the published trial median and quartiles of "
+               f"{lo:.2f} and {hi:.2f}." if lo != hi else
+               "The reference holds the published median fixed. Recruitment counts and the budget still vary "
+               "in the simulation. The source does not supply a trial-level prediction interval."),
+        html.A("Published recruitment evidence", href=rate["source"]),
     ]
+    if rate.get("country_medians") and sites_by_country.get("USA"):
+        local = rate["country_medians"]["USA"]
+        sites_us = sites_by_country["USA"]
+        weighted = (sites_us * local + (active_sites - sites_us) * median) / active_sites
+        cases.append(("U.S. rate sensitivity", "#815E35", "longdashdot", simulate_recruitment(
+            assumptions, active_sites, effective_rate_quantiles=(weighted,) * 3,
+        )))
+        benchmark_notes.append(html.P(
+            f"The U.S. comparison uses {local:.2f} participants per site per month for {sites_us:,} planned U.S. "
+            f"sites, based on {rate['country_scope']}. It retains the pooled {median:.2f} rate for other sites."
+        ))
+    activation = PLANNING_BENCHMARKS["activation"]
+    groups, matched = benchmark_opening_groups(sites_by_country, activation["countries"], assumptions.months)
+    if groups:
+        timing_assumptions = assumptions
+        if use_benchmark:
+            # Match the effective benchmark under the reference schedule before testing a different ramp.
+            exposure = sum(max(0, assumptions.months - offset) for offset in range(3))
+            timing_assumptions = replace(
+                assumptions, per_site_month=assumptions.per_site_month * (3 * assumptions.months) / exposure,
+            )
+        cases.append(("Published opening", "#25628B", "dashdot",
+                      simulate_recruitment(timing_assumptions, active_sites, opening_groups=groups)))
+        benchmark_notes.extend([
+            html.P(
+                f"The country opening comparison covers {sum(matched.values()):,} of the {active_sites:,} planned "
+                f"sites across {len(matched)} countries. It uses {activation['year']} median times to reach 25%, 50%, "
+                "75% and full opening in completed commercial phase II–III trials. The model interpolates between "
+                "those milestones and assumes the first site in each matched country opens in month 1. Other sites "
+                "keep the reference opening schedule."
+            ),
+            html.A("ABPI activation benchmarks, appendix 3", href=activation["source"]),
+        ])
+        if use_benchmark:
+            benchmark_notes.append(html.P(
+                "For this timing comparison, the model converts the published effective rate to an open-site rate "
+                "that reproduces its median under the reference three-month ramp. It then swaps in the published "
+                "country opening milestones. This keeps the reference rate and opening delay from being counted twice."
+            ))
+    else:
+        benchmark_notes.append(html.P(
+            "This allocation has no country with at least two sites covered by the seven-country opening benchmark."
+        ))
     base = cases[0][3]
     months = list(range(assumptions.months + 1))
     figure = _base_figure()
@@ -1329,7 +1498,8 @@ def _recruitment_scenarios(assumptions, active_sites):
         ))
     for label, colour, dash, result in cases:
         figure.add_trace(go.Scatter(
-            x=months, y=result.median, mode="lines", name=label,
+            x=months, y=result.median, mode="lines",
+            name="Stress scenario" if label == "Delayed, slower and costlier" else label,
             line=dict(color=colour, width=3, dash=dash),
             customdata=np.column_stack((result.lower, result.upper)),
             hovertemplate=("Month %{x}<br>Median %{y:,}<br>80% simulation range "
@@ -1337,32 +1507,36 @@ def _recruitment_scenarios(assumptions, active_sites):
         ))
     figure.add_hline(y=assumptions.target, line_dash="dash", line_color=INK2,
                      annotation_text=f"Target {assumptions.target:,}", annotation_position="bottom right")
-    style_figure(figure, 390).update_xaxes(title="Months since planned launch", dtick=max(1, assumptions.months // 8))
+    figure.update_xaxes(dtick=max(1, assumptions.months // 8))
     figure.update_yaxes(title="Cumulative participants", range=[0, assumptions.target * 1.06])
-    figure.update_layout(showlegend=True, legend=dict(orientation="h", y=-0.24), margin=dict(b=105))
     comparisons = pd.DataFrame([{
         "Scenario": label,
         "Chance of meeting target (%)": round(100 * result.reached, 1),
         "Median at deadline": int(result.median[-1]),
         "80% simulation range": f"{result.lower[-1]:,}–{result.upper[-1]:,}",
-        "Start-up over budget (%)": round(100 * result.budget_infeasible, 1),
+        "Recruitment shortfall (%)": round(100 * result.recruitment_shortfall, 1),
+        "Budget shortfall (%)": round(100 * result.budget_shortfall, 1),
     } for label, _, _, result in cases])
     return base, html.Section([
         html.H2("How likely are you to meet the deadline?"),
-        html.P("Lines show median accrual. The teal band shows the middle 80% of staggered-opening simulations.",
+        html.P("Lines show median accrual. The teal band shows the middle 80% of reference simulations.",
                className="workflow-hint"),
-        dcc.Graph(figure=figure, config={"displayModeBar": False}),
+        _planner_chart(figure, 390, "Months since planned launch"),
         _scenario_table(comparisons),
+        html.P("Recruitment shortfall measures whether sites can enrol the target by the deadline before the budget "
+               "cap is applied. Budget shortfall measures whether the budget can pay for the full target. "
+               "Both can occur in the same simulation.", className="workflow-hint"),
+        html.Details([html.Summary("Which benchmarks apply to this plan?"), *benchmark_notes],
+                     className="workflow-disclosure"),
         html.Details([
             html.Summary("Simulation assumptions"),
             html.P("The model holds the country allocation’s site count fixed and runs 4,000 simulations per scenario. "
-                   "The reference opens sites across months 1–3. The stress scenario opens them two months later, "
-                   "lowers mean recruitment by 25% and raises all site costs by 25%. Site recruitment rates vary with "
-                   "a 50% coefficient of variation. Monthly counts are Poisson conditional on site rates. The model "
-                   "also applies a shared lognormal cost shock with log standard deviation 0.15. Accrual stops at the "
-                   "target or when there is no budget left."),
-            html.P("Probabilities are conditional on the entered assumptions. Atlas has no site-level data to "
-                   "calibrate the delays, recruitment variability or costs for this protocol."),
+                   "Published effective rates reflect historical opening patterns. With a local open-site rate, the "
+                   "reference opens sites across months 1–3. The stress scenario adds two months of delay, lowers "
+                   "recruitment by 25% and raises site costs by 25%."),
+            html.P("Monthly recruitment is Poisson conditional on the rate. Models with explicit site openings "
+                   "assume a 50% coefficient of variation between sites. A shared lognormal cost shock has "
+                   "log standard deviation 0.15. Accrual stops at the target or the budget cap."),
         ], className="workflow-disclosure"),
     ], className="workflow-card plan-shortlist")
 
@@ -1380,25 +1554,24 @@ def _site_pool_figure(view, keep):
     figure.add_trace(go.Scatter(x=segment_x, y=segment_y, mode="lines", line=dict(color=RULE, width=3),
                                 hoverinfo="skip", showlegend=False))
     for label, values, colour, symbol in [
-        ("Candidate pool", all_sites, INK2, "circle-open"),
-        ("Available for this plan", usable, PRUSSIAN, "circle"),
-        ("If unresolved sites are also excluded", prudent, PLUM, "diamond-open"),
+        ("All candidates", all_sites, INK2, "circle-open"),
+        ("After screen", usable, PRUSSIAN, "circle"),
+        ("Exclude unknowns", prudent, PLUM, "diamond-open"),
     ]:
         figure.add_trace(go.Scatter(
             x=values, y=top["Country"], mode="markers", name=label,
             marker=dict(color=colour, size=13 if symbol == "circle-open" else 9, symbol=symbol, line=dict(width=2)),
             hovertemplate="%{y}<br>%{x:,} candidate sites",
         ))
-    style_figure(figure, max(280, 160 + 28 * len(top))).update_xaxes(title="Candidate sites", rangemode="tozero")
-    figure.update_yaxes(showgrid=False, automargin=True)
-    figure.update_layout(showlegend=True, legend=dict(orientation="h", y=-0.25), margin=dict(b=109))
-    return dcc.Graph(figure=figure, config={"displayModeBar": False})
+    figure.update_xaxes(rangemode="tozero")
+    figure.update_yaxes(showgrid=False)
+    return _planner_chart(figure, max(280, 160 + 28 * len(top)), "Candidate sites")
 
 
 @callback(
     Output("trial-plan-title", "children"), Output("trial-plan-result", "children"),
     Input("workspace-tabs", "value"), Input("cause", "value"), Input("years", "value"),
-    Input("trial-target", "value"), Input("trial-months", "value"), Input("trial-rate", "value"),
+    Input("trial-target", "value"), Input("trial-months", "value"), Input("trial-rate-override", "value"),
     Input("trial-budget", "value"), Input("trial-startup", "value"), Input("trial-participant-cost", "value"),
     Input("snapshot-token", "data"), Input("trial-protocol-id", "value"), Input("trial-competing-policy", "value"),
 )
@@ -1407,8 +1580,11 @@ def render_trial_plan(tab, cause_code, years, target, months, rate, budget, star
     if tab != "planner":
         return no_update, no_update
     title = f"Plan a trial for {DISEASE_PATTERNS[cause_code][0]}"
-    if any(value is None for value in (target, months, rate, budget, startup, participant_cost)):
+    if any(value is None for value in (target, months, budget, startup, participant_cost)):
         return title, html.P("Complete the planning assumptions to calculate the country plan.", role="status")
+    use_benchmark = rate is None
+    if use_benchmark:
+        rate = _recruitment_benchmark(cause_code)["median"]
     try:
         if not all(np.isfinite(value) for value in (target, months, rate, budget, startup, participant_cost)):
             raise ValueError("Enter finite values for the planning assumptions.")
@@ -1444,7 +1620,9 @@ def render_trial_plan(tab, cause_code, years, target, months, rate, budget, star
     listed = int(plan["listed_sites"].sum())
     active_sites = int(selected["sites"].sum())
     short = assumptions.target - participants
-    recruitment, stress_panel = _recruitment_scenarios(assumptions, active_sites)
+    recruitment, stress_panel = _recruitment_scenarios(
+        assumptions, cause_code, dict(zip(selected["country_iso3"], selected["sites"])), use_benchmark,
+    )
     result = html.Section([
         html.Div([
             html.H2("What the proposed allocation supports"),
@@ -1452,8 +1630,8 @@ def render_trial_plan(tab, cause_code, years, target, months, rate, budget, star
                 html.Strong(f"{participants:,} of {assumptions.target:,}"), " participants",
             ], className="plan-result-number"),
             html.Progress(value=participants, max=assumptions.target, **{"aria-label": "Participants supported by the plan"}),
-            html.P(f"The allocation is {short:,} below target at the entered rates." if short else
-                   "The allocation funds the full target at the entered rates.",
+            html.P(f"The allocation is {short:,} below target under this scenario." if short else
+                   "The allocation funds the full target under this scenario.",
                    className="workflow-hint"),
         ]),
         html.Dl([
@@ -1520,6 +1698,7 @@ def render_trial_plan(tab, cause_code, years, target, months, rate, budget, star
         html.P(f"{coverage_note} Confirm patient eligibility overlap and local capacity "
                "with sites. Participant shares use only country totals that reconcile to the reported study total.",
                className="workflow-hint"),
+        _country_activation_comparison(plan, names),
         html.Details([html.Summary("Country allocation and activation risks"), _scenario_table(table)],
                      className="workflow-disclosure") if not table.empty else
         html.P("No named candidate site with measured disease burden is available in this selection.", role="status"),
@@ -1537,7 +1716,7 @@ def render_trial_plan(tab, cause_code, years, target, months, rate, budget, star
     if short and assumptions.per_site * listed >= assumptions.target:
         feasibility_note = html.P(
             f"Even at full use of sites, the target would require at least {_money(assumptions.minimum_cost(assumptions.target) / 100)} "
-            "in site costs at the entered rates. A more distributed plan may require more sites."
+            "in site costs at the planning rate. A more distributed plan may require more sites."
         )
     elif short:
         feasibility_note = html.P("The named-site shortlist and entered recruitment rate and window leave a capacity shortfall.")
@@ -1550,6 +1729,7 @@ def render_trial_plan(tab, cause_code, years, target, months, rate, budget, star
         html.Div(feasibility_note, className="plan-shortfall") if feasibility_note else None,
         shortlist,
         stress_panel,
+        _published_cost_comparison(cause_code, plan),
         _approved_budget_panel(cause_code, protocol, baseline, names, token),
         html.Details([html.Summary("Evidence behind this allocation"), *note], className="workflow-disclosure"),
     ]
