@@ -1,6 +1,7 @@
 # Disease matching validation
 
-**Status: INCOMPLETE.** Generated 2026-12-12T13:30:03+00:00.
+**Status: INCOMPLETE.** Generated 2026-12-12T16:18:49+00:00.
+Scored labels: 568 of 597; uncertain labels: 29.
 Independent verification recorded: no.
 Named reviewers: none
 Rules at sampling: `1c36cdc14afbd1108c21d9e41d1d95a70381b5b1bc030370027421a4b9dd79e2`. Current rules: `05f8c545d93d47136dde07160034673f915fcd1cba09d0601066757b1ed15ff3`.
