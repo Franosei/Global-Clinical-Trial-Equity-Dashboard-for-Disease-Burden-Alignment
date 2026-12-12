@@ -4,10 +4,10 @@ ClinicalTrials.gov v2 → country-year-disease interventional study activity
 - Per-disease queries using DISEASE_PATTERNS (from py/global_health_sources.py)
 - Uses v2 endpoint: https://clinicaltrials.gov/api/v2/studies
 - Search via query.cond, but we query PER TOKEN (no OR chains) and dedupe afterwards
-- Country→ISO3 via pycountry (strict ISO-3166 countries only)
-- Trials that match multiple diseases are split across those diseases
+- Country→ISO3 via a shared exact crosswalk
+- A study counts once in each matching disease cohort. Cohorts cannot be summed.
 - De-dup per (nct_id, country_iso3, year, cause_code)
-- Excludes observational and expanded-access records
+- Excludes observational, expanded-access and withdrawn records
 - Retains removed countries for historical country activity, never as facilities
 
 Outputs:
@@ -27,20 +27,21 @@ from typing import List, Optional, Iterable, Set
 from datetime import datetime, timezone
 from functools import lru_cache
 import re
-import unicodedata
+from collections import Counter
 import yaml
 import sys
 
 import pandas as pd
 import requests
 from requests.adapters import HTTPAdapter, Retry
-import pycountry
 
 # IMPORTANT: use absolute import as requested
 try:
     from .global_health_sources import DISEASE_PATTERNS, EXCLUDE_STUDY_IF, EXCLUDED_PHRASES, norm_text
+    from .geography import country_code as country_to_iso3
 except ImportError:  # Supports direct execution: python py/ctgov.py
     from global_health_sources import DISEASE_PATTERNS, EXCLUDE_STUDY_IF, EXCLUDED_PHRASES, norm_text
+    from geography import country_code as country_to_iso3
 
 # Paths & Config ------------------------
 
@@ -176,10 +177,14 @@ def parse_year_maybe(date_str: Optional[str]) -> Optional[int]:
         return None
 
 def pick_year(stat: dict, rule: str = DATE_RULE) -> Optional[int]:
+    return year_details(stat, rule)[0]
+
+
+def year_details(stat: dict, rule: str = DATE_RULE) -> tuple[Optional[int], str, str]:
     choices = {
-        "start": (stat.get("startDateStruct") or {}).get("date"),
-        "first_posted": (stat.get("studyFirstPostDateStruct") or {}).get("date"),
-        "primary_completion": (stat.get("primaryCompletionDateStruct") or {}).get("date"),
+        "start": stat.get("startDateStruct") or {},
+        "first_posted": stat.get("studyFirstPostDateStruct") or {},
+        "primary_completion": stat.get("primaryCompletionDateStruct") or {},
     }
     order = {
         "start": ["start", "primary_completion", "first_posted"],
@@ -187,10 +192,10 @@ def pick_year(stat: dict, rule: str = DATE_RULE) -> Optional[int]:
         "primary_completion": ["primary_completion", "start", "first_posted"],
     }[rule]
     for key in order:
-        y = parse_year_maybe(choices.get(key))
+        y = parse_year_maybe(choices[key].get("date"))
         if y is not None:
-            return y
-    return None
+            return y, key, choices[key].get("type") or "UNKNOWN"
+    return None, "unknown", "UNKNOWN"
 
 def standardize_phase_v2(phases: List[str] | None) -> str:
     """
@@ -270,7 +275,7 @@ def match_condition_to_cause(
     "diabetes insipidus" before matching "diabetes"). If any condition mentions
     an ``exclude_study_if`` term the study does not count for the disease.
     """
-    texts = [norm_text(c) for c in conditions if c]
+    texts = [text for condition in conditions if condition for text in _condition_variants(condition)]
     if not texts:
         return False
     if any(_term_pattern(term).search(text) for term in exclude_study_if for text in texts):
@@ -284,40 +289,48 @@ def match_condition_to_cause(
             pattern = _term_pattern(variant)
             texts = [pattern.sub(" ", text) for text in texts]
     terms = [term for term in cause_keywords if norm_text(term)]
-    return any(_term_pattern(term).search(text) for term in terms for text in texts)
+    return any(
+        not _NEGATED.search(text[:match.start()])
+        for term in terms for text in texts for match in _term_pattern(term).finditer(text)
+    )
 
-def _ascii(s: str) -> str:
-    s = unicodedata.normalize("NFKD", s)
-    return "".join(ch for ch in s if not unicodedata.combining(ch))
 
-def country_to_iso3(label: Optional[str]) -> Optional[str]:
-    """
-    Map a v2 location country label to ISO3 via pycountry only; keep strict ISO3 (exclude regions/globals).
-    """
-    if not label or not str(label).strip():
-        return None
-    name = str(label).strip()
-    code = None
-    # exact lookup
-    try:
-        c = pycountry.countries.lookup(name)
-        code = getattr(c, "alpha_3", None)
-    except LookupError:
-        pass
-    # fuzzy on ASCII variant if needed
-    if not code:
-        for cand in (name, _ascii(name)):
-            try:
-                res = pycountry.countries.search_fuzzy(cand)
-                if res:
-                    code = getattr(res[0], "alpha_3", None)
-                    break
-            except Exception:
-                continue
-    # accept only strict ISO3 (exclude WHO regions, globals)
-    if code and re.fullmatch(r"[A-Z]{3}", code):
-        return code
-    return None
+_NEGATED = re.compile(r"(?:^|\s)(?:other than|without|excluding|not|non) (?:\w+ ){0,2}$")
+_COVID_ONLY = {"pneumonia", "viral pneumonia", "pneumonia viral", "respiratory tract infection"}
+MATCHER_VERSION = "2026-12-review-1"
+
+
+def _condition_variants(condition: str) -> set[str]:
+    parts = condition.split(",")
+    variants = {norm_text(condition)}
+    if len(parts) == 2:
+        variants.add(norm_text(f"{parts[1]} {parts[0]}"))
+    return variants
+
+
+def match_disease(cause: str, registered: Iterable[str], supplemental: Iterable[str] = ()) -> bool:
+    """Classify the disease once, keeping sponsor-entered and derived terms distinct."""
+    name, terms = DISEASE_PATTERNS[cause]
+    primary = [condition for condition in registered if condition]
+    if cause in {"ANXIETY", "DEPRESSION"}:
+        return match_condition_to_cause(primary, terms + [name], EXCLUDED_PHRASES.get(cause, ()))
+    if cause == "LRI":
+        covid = EXCLUDE_STUDY_IF.get(cause, ())
+        if any(match_condition_to_cause([value], list(covid)) for value in primary):
+            primary = [value for value in primary if norm_text(value) not in _COVID_ONLY
+                       and not match_condition_to_cause([value], list(covid))]
+            # A derived pneumonia label cannot establish a second infection.
+            supplemental = ()
+    excluded = EXCLUDED_PHRASES.get(cause, ())
+    if match_condition_to_cause(primary, terms + [name], excluded):
+        return True
+    if any(match_condition_to_cause(primary, [phrase]) for phrase in excluded):
+        return False
+    if any(_NEGATED.search(text[:position.start()]) for value in primary for text in _condition_variants(value)
+           for term in terms + [name] for position in _term_pattern(term).finditer(text)):
+        return False
+    return match_condition_to_cause(list(supplemental), terms + [name], excluded)
+
 
 # Sponsors frequently anonymise locations ("Research Site", "GSK Investigational
 # Site", a call-centre notice). Grouping those by name would fabricate large
@@ -335,8 +348,13 @@ def facility_is_anonymised(name: Optional[str]) -> bool:
     return len(text) <= 3 or _ANONYMISED_FACILITY.search(text) is not None
 
 
+_LEGAL_SUFFIX = re.compile(r"\s+(?:s r l|srl|g m b h|gmbh|l t d|ltd|i n c|inc|l l c|llc)$")
+
+
+@lru_cache(maxsize=250_000)
 def facility_key(name: Optional[str], city: Optional[str], iso3: str) -> str:
-    return f"{iso3}|{norm_text(city or '')}|{norm_text(name or '')}"
+    cleaned = _LEGAL_SUFFIX.sub("", norm_text(name or ""))
+    return f"{iso3}|{norm_text(city or '').replace(' ', '')}|{cleaned.replace(' ', '')}"
 
 
 def unique_tokens_for_cause(keywords: List[str], cause_name: str, max_tokens: int = 8) -> List[str]:
@@ -387,7 +405,8 @@ QUERY_TERMS_PER_DISEASE = 40
 FACILITY_COLUMNS = [
     "nct_id", "cause_code", "year", "phase", "study_type", "country_iso3", "facility_key",
     "facility", "city", "lat", "lon", "anonymised", "location_status",
-    "overall_status", "enrollment",
+    # This is the study total repeated per facility. Never sum it by location.
+    "overall_status", "enrollment", "year_source", "year_type", "registry_data_timestamp", "classifier_version",
 ]
 
 
@@ -404,7 +423,7 @@ def classify_facilities(frame: pd.DataFrame) -> pd.DataFrame:
     cities_per_name = (pd.DataFrame({"nct_id": frame["nct_id"], "name": name, "city": city})
                        .groupby(["nct_id", "name"])["city"].transform("nunique"))
     frame["anonymised"] = frame["facility"].map(facility_is_anonymised) | (cities_per_name >= 2)
-    frame["facility_key"] = frame["country_iso3"] + "|" + city + "|" + name
+    frame["facility_key"] = [facility_key(n, c, iso) for n, c, iso in zip(name, city, frame["country_iso3"])]
     # Anonymised entries cannot be told apart, so each listing stays distinct.
     anonymous = frame["anonymised"]
     frame.loc[anonymous, "facility_key"] = (
@@ -420,7 +439,8 @@ def _compact(frame: pd.DataFrame) -> pd.DataFrame:
     frame["year"] = frame["year"].astype(int)
     for column in ("lat", "lon", "enrollment"):
         frame[column] = pd.to_numeric(frame[column], errors="coerce")
-    for column in ("cause_code", "phase", "study_type", "country_iso3", "city", "location_status", "overall_status"):
+    for column in ("cause_code", "phase", "study_type", "country_iso3", "city", "location_status", "overall_status",
+                   "year_source", "year_type", "registry_data_timestamp", "classifier_version"):
         frame[column] = frame[column].astype("category")
     return frame
 
@@ -454,13 +474,13 @@ def pull_ctgov_sites(cause_codes: Optional[Iterable[str]] = None) -> pd.DataFram
     if unknown:
         raise ValueError(f"Unknown cause code(s): {', '.join(sorted(unknown))}")
 
+    unmapped: Counter[str] = Counter()
+    upstream = get_api_version()
     for cause_code, (cause_name, keywords) in DISEASE_PATTERNS.items():
         if cause_code not in selected:
             continue
         # Every curated term is searched; matching then filters precisely.
         tokens = unique_tokens_for_cause(keywords, cause_name, max_tokens=QUERY_TERMS_PER_DISEASE)
-        excluded_phrases = EXCLUDED_PHRASES.get(cause_code, [])
-        exclude_study_if = EXCLUDE_STUDY_IF.get(cause_code, [])
         site_rows: List[dict] = []
         facility_rows: List[tuple] = []
         print(f"[CT.gov v2] {cause_code} :: tokens -> {', '.join(tokens)}")
@@ -488,14 +508,14 @@ def pull_ctgov_sites(cause_codes: Optional[Iterable[str]] = None) -> pd.DataFram
                     if study_type not in INCLUDED_STUDY_TYPES:
                         continue
 
-                    # Match disease using conditions + browse leaves + MeSH (+ derived fallback)
-                    conditions = extract_condition_texts(s)
-                    if not match_condition_to_cause(conditions, keywords + [cause_name],
-                                                    excluded_phrases, exclude_study_if):
+                    if stat.get("overallStatus") == "WITHDRAWN":
+                        continue
+                    registered = (ps.get("conditionsModule") or {}).get("conditions") or []
+                    if not match_disease(cause_code, registered, extract_condition_texts(s)):
                         continue
 
                     # Pick a year per config rule
-                    year = pick_year(stat, DATE_RULE)
+                    year, year_source, year_type = year_details(stat, DATE_RULE)
                     if year is None or year not in YEARS:
                         continue
 
@@ -508,6 +528,8 @@ def pull_ctgov_sites(cause_codes: Optional[Iterable[str]] = None) -> pd.DataFram
                         loc = loc or {}
                         iso3 = _country_iso3_cached(loc.get("country"))
                         if not iso3:
+                            if loc.get("country"):
+                                unmapped[loc["country"]] += 1
                             continue
                         site_rows.append({
                             "nct_id": nct,
@@ -526,7 +548,8 @@ def pull_ctgov_sites(cause_codes: Optional[Iterable[str]] = None) -> pd.DataFram
                             facility_key(name, city, iso3), name, city,
                             geo.get("lat"), geo.get("lon"),
                             facility_is_anonymised(name), loc.get("status"),
-                            overall_status, enrollment,
+                            overall_status, enrollment, year_source, year_type,
+                            upstream.get("dataTimestamp"), MATCHER_VERSION,
                         ))
 
                     # Removed countries show that the study previously had a
@@ -547,6 +570,8 @@ def pull_ctgov_sites(cause_codes: Optional[Iterable[str]] = None) -> pd.DataFram
                                     "phase": phase_std,
                                     "study_type": study_type,
                                 })
+                            elif country:
+                                unmapped[country] += 1
 
         # Reduce each disease to compact frames before the next one, so memory
         # stays flat however many diseases are pulled.
@@ -557,6 +582,10 @@ def pull_ctgov_sites(cause_codes: Optional[Iterable[str]] = None) -> pd.DataFram
         print(f"[CT.gov v2] {cause_code} :: {len(seen_nct):,} studies screened, "
               f"{site_frames[-1]['nct_id'].nunique() if site_rows else 0:,} matched")
 
+    if unmapped:
+        print(f"[WARN] Unmapped registry country labels (listing counts): {dict(unmapped.most_common())}")
+    if get_api_version() != upstream:
+        raise RuntimeError("The registry version changed during extraction. No partial cohort was published.")
     if not site_frames:
         print("[WARN] No CT.gov v2 rows collected.")
         # still write an empty parquet with the right schema
@@ -582,6 +611,10 @@ def pull_ctgov_sites(cause_codes: Optional[Iterable[str]] = None) -> pd.DataFram
     agg["phase"] = agg["phase"].astype(str)
     agg["study_type"] = agg["study_type"].astype(str)
     agg["trial_sites"] = agg["trial_sites"].astype(int)
+    agg["study_country_placements"] = agg["trial_sites"]
+    agg["registry_data_timestamp"] = upstream.get("dataTimestamp")
+    agg["classifier_version"] = MATCHER_VERSION
+    agg["withdrawn_excluded"] = True
 
     _publish_facilities(pd.concat(facility_frames, ignore_index=True), selected)
 

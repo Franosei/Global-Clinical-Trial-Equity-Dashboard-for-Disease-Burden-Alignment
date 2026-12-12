@@ -1,4 +1,6 @@
 # Published aggregates used for scenario comparisons.
+# 2026-12-12: Record the Alzheimer's Table 1 observed stage as randomised.
+# The U.S. site cost reference applies to the U.S. share of eligible plans.
 activation:
   source: https://www.abpi.org.uk/media/bh4jrrs1/abpi-annual-clinical-trials-report-2026.pdf#page=60
   year: 2024
@@ -49,6 +51,7 @@ recruitment:
       # Median and linear quartiles calculated from the 11 rates in Table 1.
       median: 0.39
       trial_iqr: [0.27, 0.47]
+      participant_stage: randomised
 costs:
   source: https://cdn.aglty.io/phrma/fact-sheets/clinical-trials/TEConomy_PhRMA-_Biopharma-Industry-Sponsored-Clinical-Trials.2025-Report.Final_.pdf#page=13
   country: USA

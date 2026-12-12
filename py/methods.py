@@ -136,15 +136,15 @@ $$g_c = \max\big(b_c (S + X) - s_c,\; 0\big)$$
 
 **Assumption sensitivity.** {p['sim_draws']} simulations (seed {p['seed']}) vary two things at once:
 
-1. *Burden.* Each $b_c$ is multiplied by an independent log-normal factor with mean 1 and coefficient of variation 10%, $\;\varepsilon_c \sim \text{{LogNormal}}(-\sigma^2/2,\, \sigma^2)$ with $\sigma = \sqrt{{\ln(1 + 0.1^2)}}$, then renormalised.
+1. *Burden.* Each $b_c$ is multiplied by an independent mean-one lognormal factor, then renormalised. The assumed coefficients of variation are 10%, 15%, 20% and 30% for WHO evidence quality codes 1–4. An unrecorded code uses 30% when the quality layer is available.
 2. *Placement.* The $X$ placements are drawn from a multinomial distribution with probabilities equal to the deterministic allocation shares, representing sites that do not materialise exactly as planned.
 
-The panel reports the 10th, 50th and 90th percentiles of the resulting alignment score and Theil divergence. These are **not confidence or prediction intervals**. The 10% variation and multinomial placement process are stated sensitivity assumptions; WHO does not publish country-level uncertainty intervals in the tables used here.
+The panel reports the 10th, 50th and 90th percentiles of the resulting alignment score and Theil divergence. These are assumption-sensitivity ranges. The quality-based variation and multinomial placement distribution are modelling choices. The WHO tables used here supply evidence-quality codes.
 """),
         ("planner", "6. Planning one trial", r"""
-**Inputs.** The selected disease and historical years set the evidence base. Named ClinicalTrials.gov facilities are counted once per country. Anonymised facilities are excluded. A country needs positive measured WHO burden and a named facility to receive a planning allocation. Countries with an equity gap and no named facility are candidates for feasibility outreach.
+**Inputs.** The selected disease and historical years set the evidence base. The planner uses named facilities listed in the last five years of the selection, with shorter selections used as entered. It excludes anonymised listings and studies recorded as withdrawn. A country needs positive measured WHO burden and a named facility to receive a scenario allocation. The site listing supplies historical activity for feasibility enquiries.
 
-**Sites and budget.** The user enters the number of participants, recruitment months, participants per site per month, site budget and direct costs. Each available site has the same assumed capacity, rounded down from the rate times the months. The model finds the largest achievable enrolment under the budget and site limits. For $n$ participants and capacity $k$ per site, the minimum site budget is $\lceil n/k \rceil a + np$, where $a$ is start-up cost and $p$ is cost per participant.
+**Sites and budget.** Atlas uses a published recruitment benchmark or the user's open-site rate. A country pools the expected recruitment of its proposed sites before rounding down to whole participants. Under the scenario, $n$ participants at typical throughput $k$ per site would require at least $\lceil n/k \rceil a + np$ in site costs, where $a$ is start-up cost and $p$ is cost per participant.
 
 **Country allocation.** Country targets are proportionate to the positive difference between the country's share of disease burden and its share of historical study-country placements among burden-observed countries. Countries with named facilities are eligible for the target distribution. Where none of those countries has a positive gap, the targets follow their disease burden. Sites are assigned first where they cover the most unmet participants relative to these targets. Remaining affordable participants fill available places, with higher-priority countries used first. The planner uses whole people and sites and reports country-level costs.
 

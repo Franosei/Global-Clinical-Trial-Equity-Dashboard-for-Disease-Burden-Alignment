@@ -1,16 +1,36 @@
+import json
 import math
 
 import pandas as pd
 import pytest
 
+from py import validation
 from py.disease_validation import (
+    MIN_PRECISION_LOWER,
     PREDICTION_COLUMNS,
     REVIEW_COLUMNS,
+    _metric_bounds,
+    _review_agreement,
     load_review_queries,
     rules_frame,
+    rules_sha256,
     score_reviews,
 )
 from py.global_health_sources import DISEASE_PATTERNS
+
+
+def test_release_reads_follow_up_review_when_its_rules_match(tmp_path, monkeypatch):
+    archived = tmp_path / "metrics_summary.json"
+    archived.write_text(json.dumps({"rules_sha256": "archived"}), encoding="utf-8")
+    follow_up = tmp_path / "next_review" / archived.name
+    follow_up.parent.mkdir()
+    monkeypatch.setattr(validation, "DISEASE_REVIEW_SUMMARY_PATH", archived)
+
+    follow_up.write_text(json.dumps({"rules_sha256": "stale"}), encoding="utf-8")
+    assert validation._review_summary()["rules_sha256"] == "archived"
+
+    follow_up.write_text(json.dumps({"rules_sha256": rules_sha256()}), encoding="utf-8")
+    assert validation._review_summary()["rules_sha256"] == rules_sha256()
 
 
 def test_review_queries_and_published_rules_cover_every_disease():
@@ -91,3 +111,27 @@ def test_scoring_rejects_non_protocol_labels(tmp_path):
             summary_path=tmp_path / "summary.json",
             report_path=tmp_path / "report.md",
         )
+
+
+def test_small_perfect_sample_does_not_pass_precision_gate():
+    labeled = pd.DataFrame({
+        "classifier_prediction": [True, True, True, False, False],
+        "actual_positive": [True, True, True, False, False],
+        "sample_weight": [1, 1, 1, 1, 1],
+        "sampling_stratum": ["positive", "positive", "positive", "negative", "negative"],
+    })
+    low, high, _, _ = _metric_bounds(labeled, "HIV")
+    assert low < MIN_PRECISION_LOWER
+    assert high == 1
+
+
+def test_agreement_excludes_the_same_reviewer_and_undated_rows():
+    reviewed = pd.DataFrame({
+        "is_labeled": [True] * 4,
+        "review_label": ["include", "exclude", "include", "exclude"],
+        "reviewer": ["Reviewer A"] * 4,
+        "second_label": ["include", "exclude", "exclude", "include"],
+        "second_reviewer": ["Reviewer B", "Reviewer B", "reviewer a", "Reviewer B"],
+        "second_review_date": ["2026-12-12", "2026-12-12", "2026-12-12", ""],
+    })
+    assert _review_agreement(reviewed) == (2, 1.0)

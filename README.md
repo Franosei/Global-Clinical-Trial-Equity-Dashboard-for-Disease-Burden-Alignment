@@ -48,14 +48,13 @@ Matcher unit tests protect known edge cases, but they do not measure performance
 
 ```powershell
 py -m py.disease_validation rules
-py -m py.disease_validation sample --per-stratum 20
 # Fill in review_label, reviewer, review_date and review_notes in
-# data/validation/disease_matching/review_sample.csv without opening the
+# data/validation/disease_matching/next_review/review_sample.csv without opening the
 # separate review_predictions.csv file.
-py -m py.disease_validation score --min-reviewed-per-disease 10
+py -m py.disease_validation score --input-dir data/validation/disease_matching/next_review --min-reviewed-per-disease 10
 ```
 
-Use `include`, `exclude` or `uncertain` as the review label. The generated [validation report](docs/disease-matching-validation.md) publishes per-disease precision and recall plus the complete inclusion terms, phrase exclusions and whole-study exclusions. Operational readiness stays provisional until the sample is complete and an independent clinical reviewer is approved in `config/sources.yaml`.
+Use `include`, `exclude` or `uncertain` as the review label. A separate reviewer completes the second-review fields on a blinded sample of at least 20% per disease. Scoring writes per-disease estimates and intervals alongside the new sample. The release gate reads that result when its rules hash matches the current matcher. The previous validation report records the historical review and published matching rules. Operational readiness requires dated reviews, agreement and thresholds, and independent approval in `config/sources.yaml`. [Historical validation report](docs/disease-matching-validation.md)
 
 ### Diseases covered
 
@@ -216,7 +215,7 @@ These scenarios are planning aids. A real site strategy would also need evidence
 
 Select a disease and historical years, then review the enrolment target, recruitment window, site budget, start-up cost per site and cost per participant. Atlas automatically selects the closest published recruitment benchmark for the disease and shows the rate and its cohort beside the inputs. A local open-site rate is optional. The dashboard remembers edited assumptions separately for each disease in the browser session.
 
-The plan shows participants and sites supported by the budget, country allocations, unfilled enrolment slots and estimated direct site spend. WHO disease burden and historical study placements determine geographic priorities. Reconciled enrolment supplies context about prior representation. Country summaries show source coverage alongside the allocation.
+The plan shows participants and sites supported under the budget and recruitment assumptions, country allocations, unfilled enrolment slots and estimated direct site spend. WHO disease burden and historical study placements inform geographic priorities. Candidate facilities come from at most the last five years in the selected window. Facility listings are historical discovery evidence. Reconciled enrolment supplies context about prior representation, with coverage reported against the selected cohort.
 
 Disease burden helps prioritise where to investigate. The site screen uses unique named facilities from the selected disease and years, then checks site and study status across the available snapshot. An optional registry ID excludes candidate sites already listed for the same ongoing protocol. The default excludes sites with site-level reports of competing recruitment. Sites with unresolved local status are shown separately. Atlas uses newer study status where snapshot dates support the join. Facility information retains its own snapshot date. Confirm eligibility overlap, local availability, recruitment rates, approvals and quotes through feasibility work.
 

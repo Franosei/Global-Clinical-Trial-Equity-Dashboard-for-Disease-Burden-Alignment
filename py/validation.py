@@ -27,6 +27,75 @@ WHO_PATH = ROOT / "data" / "clean" / "who_daly_selected.parquet"
 GOLD_PATH = ROOT / "data" / "gold" / "country_interval_disease.parquet"
 CFG_PATH = ROOT / "config" / "sources.yaml"
 DISEASE_REVIEW_SUMMARY_PATH = ROOT / "data" / "validation" / "disease_matching" / "metrics_summary.json"
+CONSTRUCT_HOLDS = {
+    "HHD": "Recorded trial conditions do not cover enough of the WHO hypertensive heart disease construct.",
+    "RTI": "Road traffic mechanisms are rarely recorded in trauma trial conditions.",
+}
+AUDIT_HOLDS = {
+    "ANXIETY": "The historical registry extract includes symptom-only studies.",
+    "CONGENITAL": "The historical extract misses many qualifying congenital conditions.",
+    "LRI": "The historical extract misses qualifying infections and needs a reviewed rebuild.",
+}
+EXPLORATORY_COHORTS = {
+    "CERVIX_CA": "coverage of prevention and prekancerous conditions",
+    "COPD": "coverage of chronic bronchitis headings",
+    "DEPRESSION": "symptom terms versus diagnosed disorders",
+    "DIARR": "confusion with irritable bowel syndrome",
+    "LIVER_CA": "primary tumours versus metastases and inverted headings",
+    "MENING": "cause attribution of secondary meningitis",
+    "NEON": "healthy newborn populations versus neonatal conditions",
+}
+
+
+def _scored_review() -> tuple[dict, Path | None]:
+    archived = DISEASE_REVIEW_SUMMARY_PATH
+    follow_up = archived.parent / "next_review" / archived.name
+    for path in (follow_up, archived):
+        try:
+            summary = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if isinstance(summary, dict) and (path == archived or summary.get("rules_sha256") == rules_sha256()):
+            return summary, path
+    return {}, None
+
+
+def _review_summary() -> dict:
+    return _scored_review()[0]
+
+
+def disease_review_metrics(cause: str) -> tuple[dict, bool]:
+    summary, path = _scored_review()
+    if path is None:
+        return {}, False
+    try:
+        metrics = pd.read_csv(path.with_name("metrics.csv"))
+    except (OSError, pd.errors.ParserError, pd.errors.EmptyDataError):
+        return {}, False
+    rows = metrics.loc[metrics["cause_code"].eq(cause)]
+    if len(rows) != 1:
+        return {}, False
+    return rows.iloc[0].to_dict(), summary.get("rules_sha256") == rules_sha256()
+
+
+def disease_interpretability(cause: str, snapshot_current: bool = False) -> tuple[str, str]:
+    if cause in CONSTRUCT_HOLDS:
+        return "not interpretable", CONSTRUCT_HOLDS[cause]
+    summary = _review_summary()
+    current = summary.get("rules_sha256") == rules_sha256()
+    approved = yaml.safe_load(CFG_PATH.read_text(encoding="utf-8"))["disease_matching_review"]["independently_verified"]
+    state = summary.get("disease_states", {}).get(cause) if current and approved else None
+    if state == "passed" and snapshot_current:
+        return "validated", "The current classifier and registry cohort pass the disease review thresholds."
+    if state == "not interpretable":
+        return state, "The lower precision or recall bound falls below the release threshold."
+    if cause in AUDIT_HOLDS:
+        return "not interpretable", AUDIT_HOLDS[cause]
+    if cause in EXPLORATORY_COHORTS:
+        return "exploratory", f"The audit found limitations in {EXPLORATORY_COHORTS[cause]}."
+    if summary.get("disease_states", {}).get(cause) and not current:
+        return "provisional", "Review results are available for the previous matcher. Independent validation of the revised matcher is pending."
+    return "provisional", "The current matcher requires independent validation and a matched registry cohort."
 
 
 @dataclass(frozen=True)
@@ -97,6 +166,15 @@ def validate_snapshots() -> ValidationReport:
     gold_key = ["country_iso3", "interval_start", "cause_code"]
     add("Unique gold cohorts", not gold.duplicated(gold_key).any(),
         "One row per country-interval-disease")
+    placements = gold.get("study_country_placements")
+    add("Explicit gold placement counts",
+        placements is not None and placements.notna().all()
+        and placements.eq(gold["trial_sites"]).all(),
+        "The canonical count is populated and agrees with the legacy alias")
+    displayed = gold.get("equity_ratio_display")
+    add("Small-denominator display protection", displayed is not None
+        and gold.loc[gold["expected_placements"].lt(5), "equity_ratio_display"].isna().all(),
+        "Unstable country ratios are withheld below five expected placements")
     expected_names = {cause: definition[0] for cause, definition in DISEASE_PATTERNS.items()}
     observed_names = gold.groupby("cause_code")["cause_name"].agg(lambda value: set(value.astype(str)))
     names_ok = all(observed_names.get(cause, set()) == {name} for cause, name in expected_names.items())
@@ -120,17 +198,13 @@ def validate_snapshots() -> ValidationReport:
         "Default costs are placeholders; replace and approve them before an operational decision", warning=True)
     review_cfg = cfg.get("disease_matching_review", {})
     review_verified = bool(review_cfg.get("independently_verified", False))
-    review_summary = {}
-    if DISEASE_REVIEW_SUMMARY_PATH.exists():
-        try:
-            review_summary = json.loads(DISEASE_REVIEW_SUMMARY_PATH.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            review_summary = {}
+    review_summary = _review_summary()
     current_rules = review_summary.get("rules_sha256") == rules_sha256()
     review_ok = bool(
         review_verified
         and review_summary.get("validation_complete")
         and review_summary.get("diseases_with_precision_and_recall") == len(DISEASE_PATTERNS)
+        and all(review_summary.get("disease_states", {}).get(cause) == "passed" for cause in DISEASE_PATTERNS)
         and current_rules
     )
     if review_ok:
@@ -141,7 +215,9 @@ def validate_snapshots() -> ValidationReport:
     elif not review_summary:
         review_detail = "No scored blinded review is present; run python -m py.disease_validation --help"
     elif not current_rules:
-        review_detail = "The scored review predates the current matching rules and must be repeated"
+        review_detail = (f"The earlier matcher has scored results for "
+                         f"{review_summary.get('diseases_with_precision_and_recall', 0)} diseases. "
+                         "The revised matcher requires independent validation.")
     elif not review_summary.get("review_complete"):
         review_detail = "The blinded review is incomplete; see docs/disease-matching-validation.md"
     elif not review_verified:
@@ -149,6 +225,10 @@ def validate_snapshots() -> ValidationReport:
     else:
         review_detail = "The review has not met the operational validation contract"
     add("External disease-classifier validation", review_ok, review_detail, warning=True)
+    for cause in sorted(expected_causes):
+        decision, evidence = disease_interpretability(cause)
+        if decision == "not interpretable":
+            add(f"Equity interpretability ({cause})", False, evidence, warning=True)
     add("Candidate-site feasibility", False,
         "Registry location history is an activity proxy, not evidence of activation, enrolment or spare capacity",
         warning=True)

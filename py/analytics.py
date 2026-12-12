@@ -121,8 +121,9 @@ def simulate_allocation(
 ) -> SimulationSummary:
     """Assumption sensitivity from placement and burden variation.
 
-    Burden is perturbed with a conservative 10% log-normal coefficient of
-    variation. New sites are sampled from the selected strategy's allocation
+    Burden sensitivity uses lognormal coefficients of variation of 10%, 15%,
+    20% and 30% for WHO quality codes 1–4. Unknown quality uses 30% when
+    the quality layer is available. These are scenario assumptions. New placements are sampled from the strategy's allocation
     probabilities. The resulting quantiles are sensitivity ranges, not
     confidence intervals, prediction intervals or a causal prediction.
     """
@@ -134,7 +135,9 @@ def simulate_allocation(
     probabilities = alloc / alloc.sum() if alloc.sum() else burden
     rng = np.random.default_rng(seed)
     alignments, theils = [], []
-    sigma = np.sqrt(np.log(1.0 + 0.10**2))
+    quality = data.get("who_data_quality")
+    cv = 0.10 if quality is None else quality.map({1: 0.10, 2: 0.15, 3: 0.20, 4: 0.30}).fillna(0.30).to_numpy()
+    sigma = np.sqrt(np.log(1.0 + cv**2))
 
     for _ in range(max(int(draws), 1)):
         simulated_burden = burden * rng.lognormal(-0.5 * sigma**2, sigma, len(burden))

@@ -13,7 +13,11 @@ LRI,Lower respiratory infections,include_term,lower respiratory tract infection
 LRI,Lower respiratory infections,include_term,lower respiratory infection
 LRI,Lower respiratory infections,include_term,bronchiolitis
 LRI,Lower respiratory infections,include_term,acute lower respiratory
+LRI,Lower respiratory infections,include_term,lower resp tract infection
+LRI,Lower respiratory infections,include_term,respiratory syncytial virus
+LRI,Lower respiratory infections,include_term,rsv
 LRI,Lower respiratory infections,include_term,lri
+LRI,Lower respiratory infections,excluded_phrase,bronchiolitis obliterans
 LRI,Lower respiratory infections,exclude_study_if,covid
 LRI,Lower respiratory infections,exclude_study_if,sars cov 2
 LRI,Lower respiratory infections,exclude_study_if,coronavirus disease 2019
@@ -29,7 +33,12 @@ DIARR,Diarrhoeal diseases,include_term,shigella
 DIARR,Diarrhoeal diseases,include_term,shigellosis
 DIARR,Diarrhoeal diseases,excluded_phrase,chemotherapy induced diarrhea
 DIARR,Diarrhoeal diseases,excluded_phrase,chemotherapy induced diarrhoea
+DIARR,Diarrhoeal diseases,excluded_phrase,diarrhea predominant irritable bowel syndrome
+DIARR,Diarrhoeal diseases,excluded_phrase,diarrhoea predominant irritable bowel syndrome
 DIARR,Diarrhoeal diseases,excluded_phrase,irritable bowel syndrome with diarrhea
+DIARR,Diarrhoeal diseases,excluded_phrase,irritable bowel syndrome with diarrhoea
+DIARR,Diarrhoeal diseases,excluded_phrase,irritable bowel syndrome bile acid diarrhea
+DIARR,Diarrhoeal diseases,excluded_phrase,ibs d
 HEPATITIS,Viral hepatitis,include_term,hepatitis b
 HEPATITIS,Viral hepatitis,include_term,hepatitis c
 HEPATITIS,Viral hepatitis,include_term,viral hepatitis
@@ -44,6 +53,9 @@ MENING,Meningitis,include_term,meningitis
 MENING,Meningitis,include_term,meningococcal
 MENING,Meningitis,include_term,meningococcus
 MENING,Meningitis,include_term,neisseria meningitidis
+MENING,Meningitis,excluded_phrase,cryptococcal meningitis
+MENING,Meningitis,excluded_phrase,neoplastic meningitis
+MENING,Meningitis,excluded_phrase,carcinomatous meningitis
 MEASLES,Measles,include_term,measles
 MEASLES,Measles,include_term,rubeola
 MEASLES,Measles,include_term,morbillivirus
@@ -73,6 +85,8 @@ NTD,Neglected tropical diseases,include_term,hydatid
 NTD,Neglected tropical diseases,include_term,filariasis
 NTD,Neglected tropical diseases,include_term,hansen disease
 NTD,Neglected tropical diseases,include_term,helminth
+NTD,Neglected tropical diseases,include_term,ancylostomiasis
+NTD,Neglected tropical diseases,include_term,necatoriasis
 MATERNAL,Maternal conditions,include_term,preeclampsia
 MATERNAL,Maternal conditions,include_term,pre eclampsia
 MATERNAL,Maternal conditions,include_term,eclampsia
@@ -90,9 +104,11 @@ MATERNAL,Maternal conditions,include_term,obstructed labor
 MATERNAL,Maternal conditions,include_term,obstructed labour
 MATERNAL,Maternal conditions,include_term,maternal mortality
 MATERNAL,Maternal conditions,include_term,maternal death
-NEON,Neonatal conditions,include_term,neonatal
-NEON,Neonatal conditions,include_term,newborn
+MATERNAL,Maternal conditions,include_term,caesarean haemorrhage
+MATERNAL,Maternal conditions,include_term,cesarean hemorrhage
+MATERNAL,Maternal conditions,include_term,obstetric thromboembolism
 NEON,Neonatal conditions,include_term,preterm infant
+NEON,Neonatal conditions,include_term,premature newborn
 NEON,Neonatal conditions,include_term,preterm birth
 NEON,Neonatal conditions,include_term,prematurity
 NEON,Neonatal conditions,include_term,birth asphyxia
@@ -100,7 +116,10 @@ NEON,Neonatal conditions,include_term,neonatal sepsis
 NEON,Neonatal conditions,include_term,bronchopulmonary dysplasia
 NEON,Neonatal conditions,include_term,neonatal encephalopathy
 NEON,Neonatal conditions,include_term,hypoxic ischemic encephalopathy
+NEON,Neonatal conditions,include_term,neonatal jaundice
+NEON,Neonatal conditions,include_term,infant respiratory distress syndrome
 NEON,Neonatal conditions,excluded_phrase,neonatal diabetes
+NEON,Neonatal conditions,excluded_phrase,healthy newborn
 LUNG_CA,"Trachea, bronchus and lung cancers",include_term,lung cancer
 LUNG_CA,"Trachea, bronchus and lung cancers",include_term,non small cell lung
 LUNG_CA,"Trachea, bronchus and lung cancers",include_term,small cell lung
@@ -141,6 +160,10 @@ LIVER_CA,Liver cancer,include_term,hepatocellular cancer
 LIVER_CA,Liver cancer,include_term,liver neoplasm
 LIVER_CA,Liver cancer,include_term,hepatoma
 LIVER_CA,Liver cancer,include_term,liver carcinoma
+LIVER_CA,Liver cancer,excluded_phrase,liver metastases
+LIVER_CA,Liver cancer,excluded_phrase,hepatic metastases
+LIVER_CA,Liver cancer,excluded_phrase,secondary liver cancer
+LIVER_CA,Liver cancer,excluded_phrase,secondary liver neoplasm
 STOMACH_CA,Stomach cancer,include_term,gastric cancer
 STOMACH_CA,Stomach cancer,include_term,stomach cancer
 STOMACH_CA,Stomach cancer,include_term,gastric carcinoma
@@ -194,7 +217,8 @@ DIAB,Diabetes mellitus,include_term,t2dm
 DIAB,Diabetes mellitus,include_term,t1dm
 DIAB,Diabetes mellitus,include_term,t2d
 DIAB,Diabetes mellitus,include_term,t1d
-DIAB,Diabetes mellitus,include_term,dm
+DIAB,Diabetes mellitus,include_term,type 1 dm
+DIAB,Diabetes mellitus,include_term,type 2 dm
 DIAB,Diabetes mellitus,excluded_phrase,diabetes insipidus
 KIDNEY,Kidney diseases,include_term,chronic kidney
 KIDNEY,Kidney diseases,include_term,kidney disease
@@ -209,6 +233,9 @@ KIDNEY,Kidney diseases,include_term,esrd
 KIDNEY,Kidney diseases,include_term,eskd
 KIDNEY,Kidney diseases,include_term,ckd
 KIDNEY,Kidney diseases,include_term,dialysis
+KIDNEY,Kidney diseases,excluded_phrase,acute kidney injury
+KIDNEY,Kidney diseases,excluded_phrase,acute renal failure
+KIDNEY,Kidney diseases,excluded_phrase,myeloma kidney
 COPD,Chronic obstructive pulmonary disease,include_term,copd
 COPD,Chronic obstructive pulmonary disease,include_term,chronic obstructive pulmonary
 COPD,Chronic obstructive pulmonary disease,include_term,chronic obstructive lung
@@ -216,11 +243,16 @@ COPD,Chronic obstructive pulmonary disease,include_term,emphysema
 COPD,Chronic obstructive pulmonary disease,include_term,chronic bronchitis
 ASTHMA,Asthma,include_term,asthma
 ASTHMA,Asthma,include_term,asthmatic
-DEPRESSION,Depressive disorders,include_term,depression
-DEPRESSION,Depressive disorders,include_term,depressive
 DEPRESSION,Depressive disorders,include_term,major depressive
+DEPRESSION,Depressive disorders,include_term,major depression
+DEPRESSION,Depressive disorders,include_term,clinical depression
+DEPRESSION,Depressive disorders,include_term,unipolar depression
+DEPRESSION,Depressive disorders,include_term,depressive disorder
 DEPRESSION,Depressive disorders,include_term,dysthymia
 DEPRESSION,Depressive disorders,include_term,dysthymic
+DEPRESSION,Depressive disorders,include_term,seasonal affective disorder
+DEPRESSION,Depressive disorders,include_term,persistent depressive
+DEPRESSION,Depressive disorders,include_term,postpartum depression
 DEPRESSION,Depressive disorders,excluded_phrase,respiratory depression
 DEPRESSION,Depressive disorders,excluded_phrase,bone marrow depression
 DEPRESSION,Depressive disorders,excluded_phrase,marrow depression
@@ -228,6 +260,7 @@ DEPRESSION,Depressive disorders,excluded_phrase,myocardial depression
 DEPRESSION,Depressive disorders,excluded_phrase,cortical spreading depression
 DEPRESSION,Depressive disorders,excluded_phrase,immune depression
 DEPRESSION,Depressive disorders,excluded_phrase,st segment depression
+DEPRESSION,Depressive disorders,excluded_phrase,bipolar depression
 ANXIETY,Anxiety disorders,include_term,anxiety disorder
 ANXIETY,Anxiety disorders,include_term,generalized anxiety
 ANXIETY,Anxiety disorders,include_term,generalised anxiety
@@ -239,6 +272,8 @@ ANXIETY,Anxiety disorders,include_term,phobic disorder
 ANXIETY,Anxiety disorders,include_term,separation anxiety
 ALZH,Alzheimer's disease and dementias,include_term,alzheimer
 ALZH,Alzheimer's disease and dementias,include_term,dementia
+ALZH,Alzheimer's disease and dementias,excluded_phrase,aids dementia complex
+ALZH,Alzheimer's disease and dementias,excluded_phrase,hiv associated dementia
 CIRRHOSIS,Cirrhosis of the liver,include_term,cirrhosis
 CIRRHOSIS,Cirrhosis of the liver,include_term,liver fibrosis
 CIRRHOSIS,Cirrhosis of the liver,include_term,hepatic fibrosis
@@ -258,6 +293,8 @@ SELF_HARM,Self-harm,include_term,self injury
 SELF_HARM,Self-harm,include_term,self injurious
 SELF_HARM,Self-harm,include_term,parasuicide
 SICKLE,Sickle cell disease,include_term,sickle cell
+SICKLE,Sickle cell disease,include_term,sickle red cell
+SICKLE,Sickle cell disease,include_term,sickle red blood cell
 SICKLE,Sickle cell disease,include_term,drepanocytosis
 SICKLE,Sickle cell disease,include_term,hbss
 SICKLE,Sickle cell disease,include_term,hemoglobin ss
@@ -276,3 +313,6 @@ CONGENITAL,Congenital anomalies,include_term,tetralogy of fallot
 CONGENITAL,Congenital anomalies,include_term,hypoplastic left heart
 CONGENITAL,Congenital anomalies,include_term,gastroschisis
 CONGENITAL,Congenital anomalies,include_term,congenital diaphragmatic hernia
+CONGENITAL,Congenital anomalies,include_term,meningomyelocele
+CONGENITAL,Congenital anomalies,include_term,myelomeningocele
+CONGENITAL,Congenital anomalies,include_term,congenital abnormalit

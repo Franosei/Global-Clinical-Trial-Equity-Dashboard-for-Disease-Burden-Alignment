@@ -31,7 +31,10 @@ def screen_sites(facilities, cause, start, end, protocol="", newer_study_statuse
         current_status = named["nct_id"].map(newer_study_statuses).fillna(current_status)
     named = named.assign(latest_study_status=current_status)
     same_disease = named.loc[named["cause_code"].eq(cause)]
-    eligible = same_disease.loc[same_disease["year"].between(start, end), ["country_iso3", "facility_key"]]
+    eligible = same_disease.loc[
+        same_disease["year"].between(start, end) & same_disease["latest_study_status"].ne("WITHDRAWN"),
+        ["country_iso3", "facility_key"],
+    ]
     eligible = eligible.drop_duplicates()
     matches = named[named["nct_id"].eq(protocol)]
     recruiters = same_disease.loc[

@@ -179,7 +179,10 @@ def build_snapshot() -> None:
         path = Path(temp.name)
     try:
         with gzip.open(path, "wt", encoding="utf-8", compresslevel=6) as stream:
-            json.dump({"source_timestamp": timestamp, "records": found}, stream, ensure_ascii=False, sort_keys=True)
+            json.dump({"source_timestamp": timestamp,
+                       "cohort_source_timestamps": {row["cause"]: row.get("cohort_source_timestamp") for row in snapshots},
+                       "requested_records": len(ids), "stored_records": len(found), "records": found},
+                      stream, ensure_ascii=False, sort_keys=True)
         path.replace(SNAPSHOT)
     finally:
         path.unlink(missing_ok=True)

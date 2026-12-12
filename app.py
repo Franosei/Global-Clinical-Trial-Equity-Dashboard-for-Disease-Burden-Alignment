@@ -31,18 +31,20 @@ from py.analytics import (
 )
 from py.activation_risk import benchmark_opening_groups, screen_sites, simulate_recruitment
 from py.approved_allocation import allocate_protocol, read_approved_plans, usd_cents
+from py.ctgov import MATCHER_VERSION, facility_key
 from py.enrolment import read_snapshot as read_enrolment, snapshot_path as enrolment_path
 from py.enrolment_model import analyse as analyse_enrolment
 from py.enrolment_taxonomy import UNAVAILABLE, UNSPECIFIED, classifications, taxonomy, taxonomy_stamp
 from py.forecasting import MODELS, project_activity, registry_predictors
 from py.global_health_sources import DISEASE_GROUPS, DISEASE_PATTERNS
-from py.indices import scope_for_years
+from py.indices import MIN_EXPECTED_PLACEMENTS, scope_for_years
 from py.live import read_status, refresh
 from py.methods import display_math, sections as methods_sections
 from py.trial_evidence import (
     DIMENSIONS, STOPPED, comparable_demographics, evidence_snapshot, reconciled_review_sites, reviewed_evidence,
 )
 from py.trial_planning import TrialAssumptions, allocate_trial, listed_site_counts
+from py.validation import disease_interpretability, disease_review_metrics
 
 
 ROOT = Path(__file__).resolve().parent
@@ -126,7 +128,66 @@ def _who_cached(_token: str) -> pd.DataFrame:
 
 def _years_label(start: int, end: int) -> str:
     text = f"{start} to {end}" if start != end else str(start)
-    return text + (" (to date)" if end == CURRENT_YEAR else "")
+    return text + (f" ({CURRENT_YEAR} partial)" if end == CURRENT_YEAR else "")
+
+
+@lru_cache(maxsize=128)
+def _registry_provenance(token, cause):
+    annual = _annual_cached(token)
+    rows = annual[annual["cause_code"].eq(cause)]
+    versions = rows.get("registry_data_timestamp", pd.Series(dtype=str)).dropna().unique()
+    status = read_status()
+    date = str(versions[0]) if len(versions) == 1 else None
+    if not date and not len(versions) and status.get("cause_code") in {"ALL", cause}:
+        date = status.get("ctgov_data_timestamp")
+    version = rows.get("classifier_version", pd.Series(dtype=str))
+    current = bool(len(version) and version.eq(MATCHER_VERSION).all())
+    return date, current
+
+
+def _disease_quality(token, cause):
+    return disease_interpretability(cause, _registry_provenance(token, cause)[1])
+
+
+def _classifier_review_provenance(cause):
+    metrics, current = disease_review_metrics(cause)
+    title = html.B("Disease classifier review")
+    if not metrics or not metrics["reviewed"]:
+        return html.Div([title, html.Small("Scored review results are unavailable for this disease.")])
+    scope = "Current matcher" if current else "Earlier matcher"
+    details = html.Small("Weighted estimates within the sampled search frame.")
+    values = [title, html.Span(f"{scope} · {metrics['reviewed']:.0f} scored labels of {metrics['sampled']:.0f} sampled"), details]
+    for key in ("precision", "recall"):
+        low, point, high = metrics[f"{key}_lower"], metrics[key], metrics[f"{key}_upper"]
+        if np.isfinite([low, point, high]).all():
+            values.append(html.Small(f"{key.capitalize()} {point:.1%} · 95% interval {low:.1%} to {high:.1%}"))
+    if not current:
+        values.append(html.Small("The revised matcher requires a separate independent validation."))
+    elif metrics["interpretability"] != "passed":
+        values.append(html.Small("Independent validation requirements are still open for this disease."))
+    return html.Div(values)
+
+
+@lru_cache(maxsize=128)
+def _legacy_withdrawn_placements(token, cause, start, end):
+    annual = _annual_cached(token)
+    cohort = annual.loc[annual["cause_code"].eq(cause) & annual["year"].between(start, end)]
+    excluded = cohort.get("withdrawn_excluded", pd.Series(dtype=bool))
+    if (len(excluded) and excluded.eq(True).all()) or not FACILITIES_PATH.exists():
+        return 0
+    rows = pd.read_parquet(
+        FACILITIES_PATH, columns=["nct_id", "country_iso3"],
+        filters=[("cause_code", "==", cause), ("overall_status", "==", "WITHDRAWN"),
+                 ("year", ">=", start), ("year", "<=", end)],
+    )
+    return len(rows.drop_duplicates())
+
+
+def _enrolment_cohort_date(snapshot):
+    stamp = snapshot.get("cohort_source_timestamp")
+    if not stamp and snapshot.get("source_timestamp") == "2026-12-11T10:00:07":
+        stamp = "2026-10-23T09:00:04"
+    return stamp[:10] if stamp else "unrecorded"
 
 
 def _scope(token: str, cause_code: str, start: int, end: int) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -226,9 +287,12 @@ def _activity_forecast(token: str, cause_code: str):
     Input("cause", "value"), Input("snapshot-token", "data"),
 )
 def render_forecast(cause_code, token):
-    forecast = _activity_forecast(token, cause_code)
     projection, validation = _base_figure(), _base_figure()
     title = f"Trial activity forecast for {DISEASE_PATTERNS[cause_code][0]}"
+    state, reason = _disease_quality(token, cause_code)
+    if state == "not interpretable":
+        return projection, html.P(reason, role="status"), validation, title
+    forecast = _activity_forecast(token, cause_code)
     if forecast.future.empty:
         return projection, html.P("At least four covered years are needed for a forecast."), validation, title
     future = forecast.future
@@ -287,7 +351,8 @@ def render_forecast(cause_code, token):
             html.Thead(html.Tr([html.Th(label, scope="col") for label in ("Year", "Forecast", "80% range")])),
             html.Tbody(rows),
         ], className="protocol-cost-table"),
-        html.P(f"Through {last_year} the chart shows registered activity. Enter recruitment assumptions in Plan a trial.",
+        html.P(f"Training ends in {last_year}, the last complete year used. Historical registry backfill is "
+               f"unadjusted. {reason}",
                className="chapter-note"),
     ]
     return projection, readout, validation, title
@@ -327,7 +392,17 @@ def _facilities(_token: str) -> pd.DataFrame:
     if set(study_types["study_type"].dropna().astype(str).str.upper()) != {"INTERVENTIONAL"}:
         raise RuntimeError("Planning requires a fully rebuilt INTERVENTIONAL-only facility snapshot.")
     try:
-        return pd.read_parquet(FACILITIES_PATH, columns=columns)
+        frame = pd.read_parquet(FACILITIES_PATH, columns=columns)
+        mask = frame["anonymised"].eq(False) & frame["facility_key"].notna()
+        keys = frame.loc[mask, "facility_key"].unique()
+        canonical = {}
+        for key in keys:
+            parts = key.split("|", 2)
+            if len(parts) == 3:
+                iso, city, name = parts
+                canonical[key] = facility_key(name, city, iso)
+        frame.loc[mask, "facility_key"] = frame.loc[mask, "facility_key"].map(canonical).fillna(frame.loc[mask, "facility_key"])
+        return frame
     except (KeyError, ValueError) as exc:
         raise RuntimeError("Rebuild the facility snapshot with site recruitment status before screening.") from exc
 
@@ -432,7 +507,9 @@ def trial_rate_source(cause, override):
     if override is not None:
         return [f"Using your override of {override:g} participants per open site per month. Published comparison: ",
                 html.A(f"{label}, {rate:.2f}", href=benchmark["source"]), "."]
-    return [html.Strong(f"Using {rate:.2f} participants per site per month. "),
+    stage = benchmark.get("participant_stage")
+    unit = f"{stage} participants" if stage else "participants"
+    return [html.Strong(f"Using {rate:.2f} {unit} per site per month. "),
             html.A(label, href=benchmark["source"]), f". {benchmark['cohort']}."]
 
 
@@ -833,7 +910,7 @@ def exploration_tabs() -> dcc.Tabs:
                 ledger_item("Theil divergence", "kpi-theil", "kpi-theil-detail"),
             ], className="ledger ledger-5"),
             html.Div([
-                figure_block(1, "Where trials go, relative to where disease is", "The equity ratio compares trial share with disease burden share. Rust shows a shortfall and teal shows a surplus. Unshaded land has no burden estimate.", "equity-map"),
+                figure_block(1, "Where trials go, relative to where disease is", "Rust and teal show activity below and above a DALY-proportional reference. Unshaded areas have missing burden or fewer than five expected placements.", "equity-map"),
                 figure_block(2, "The largest gaps", "Additional placements each country would need to reach parity on its own. Each figure assumes no other country changes, so they do not add up.", "priority-bars"),
             ], className="spread spread-2-1"),
             html.Div([
@@ -967,8 +1044,8 @@ def render_enrolment(cause_code, years, _ticks, selected_class):
     names = _resources(_snapshot_token()).set_index("country_iso3")["country_name"]
     resolved = 0
     estimated = 0
-    headers = ("Country", "Participants supported by evidence", "Share of quantified enrolment (%)",
-               "Direct evidence share (%)", "Studies with unresolved country enrolment")
+    headers = ("Country", "Reconciled participants", "Share of reconciled enrolment (%)",
+               "Model-estimated participants", "Studies with unresolved country enrolment")
     for row in selected:
         observed, estimates = row["observed"], row["estimates"]
         resolved += bool(observed)
@@ -979,27 +1056,26 @@ def render_enrolment(cause_code, years, _ticks, selected_class):
             country[1] += estimates.get(iso, (0,))[0]
             if iso in row["sites"] and not observed and not estimates:
                 country[2] += 1
-    quantified = sum(direct + model for direct, model, _ in country_rows.values())
+    quantified = sum(direct for direct, _, _ in country_rows.values())
     table = []
     for iso, (direct, model, unresolved) in country_rows.items():
-        total = direct + model
         table.append(dict(zip(headers, (
-            names.get(iso, iso), total if total else None,
-            round(100 * total / quantified, 2) if total else None,
-            round(100 * direct / total, 1) if total else None, unresolved,
+            names.get(iso, iso), direct or None,
+            round(100 * direct / quantified, 2) if direct else None,
+            model or None, unresolved,
         ))))
     table.sort(key=lambda row: (-(row[headers[1]] or 0), row["Country"]))
     chart = _distribution_plot(
         {row["Country"]: row[headers[2]] for row in table[:12] if row[headers[2]] is not None},
-        "No reconciled counts or validated estimates in this selection", "Share of quantified enrolment (%)",
+        "No reconciled country counts in this selection", "Share of reconciled enrolment (%)",
     )
     data, columns = _enrolment_table(table, headers)
     stamp = snapshot["source_timestamp"] or snapshot["fetched_at"]
-    status = (
-        f"Enrolment snapshot dated {stamp[:10]}. Participant shares use reconciled country totals and estimates "
-        "from models that passed validation. The direct evidence share shows how much of each country total was "
-        "reported. Participation in unquantified studies is outside the denominator."
-    )
+    total = len(selected) + unavailable
+    coverage = f"{resolved:,} of {total:,} selected studies ({resolved / total:.1%})" if total else "no selected studies"
+    status = (f"Facility cohort date {_enrolment_cohort_date(snapshot)}. Enrolment evidence dated {stamp[:10]}. "
+              f"Country shares describe the reported enrolment in {coverage} with reconciled counts. "
+              "The table shows model estimates in a separate column. Results reporting is selective.")
     if unavailable:
         status += f" Registry records were unavailable for {unavailable:,} selected study IDs."
     if selected_class in snapshot["classification_counts"]:
@@ -1070,14 +1146,17 @@ def render_dashboard(cause_code: str, years: list[int], extra_sites: int, strate
     start, end = int(years[0]), int(years[1])
     scope, selected = _scope(token, cause_code, start, end)
     total_sites = selected["trial_sites"].sum()
+    quality_state, quality_reason = _disease_quality(token, cause_code)
+    outside_count = int(scope.loc[scope["burden_dalys"].isna(), "trial_sites"].sum())
+    zero_burden_count = int(scope.loc[scope["burden_dalys"].eq(0), "trial_sites"].sum())
     covered = int((selected["trial_sites"] > 0).sum())
     all_countries = len(selected)
     align = alignment_score(selected["trial_share"], selected["burden_share"])
-    underserved_burden = selected.loc[selected["equity_ratio"].fillna(0) < 0.8, "burden_share"].sum()
+    underserved_burden = selected.loc[selected["equity_ratio_display"].lt(0.8), "burden_share"].sum()
     theil = theil_index(selected["trial_share"], selected["burden_share"])
     parity = sites_to_parity(selected["trial_sites"], selected["burden_share"])
     selected["sites_to_parity"] = np.ceil(parity)
-    selected["er_log"] = np.log2(selected["equity_ratio"].clip(lower=0.125, upper=8).fillna(0.125))
+    selected["er_log"] = np.log2(selected["equity_ratio_display"].clip(lower=0.125, upper=8))
 
     names = _resources(token).set_index("country_iso3")["country_name"]
     selected["country_name"] = selected["country_iso3"].map(names).fillna(selected["country_iso3"])
@@ -1097,11 +1176,13 @@ def render_dashboard(cause_code: str, years: list[int], extra_sites: int, strate
     style_geo(map_fig, 460)
 
     # Fig. 2: parity gaps, one colour (they are all gaps).
-    priority = selected.nlargest(12, "sites_to_parity").sort_values("sites_to_parity")
+    priority = selected[selected["equity_ratio_display"].notna()].nlargest(12, "sites_to_parity").sort_values("sites_to_parity")
     priority_fig = _distribution_plot(
         dict(zip(priority["country_name"], priority["sites_to_parity"].astype(int))),
         "No countries with burden coverage", "Placements to parity", VERMILION,
     )
+    if quality_state == "exploratory":
+        priority_fig = _distribution_plot({}, "Ranking withheld for this exploratory cohort", "Placements to parity")
 
     # Fig. 3: burden share against trial share on log axes; countries with no
     # trials sit on a labelled floor so they stay visible.
@@ -1111,20 +1192,23 @@ def render_dashboard(cause_code: str, years: list[int], extra_sites: int, strate
     floor = 10 ** (np.floor(np.log10(positive.min())) - 0.5) if len(positive) else 1e-4
     plotted = selected.assign(y=np.where(selected["trial_share"] > 0, selected["trial_share"], floor),
                               size=6 + 30 * np.sqrt(selected["burden_share"] / selected["burden_share"].max()))
-    under = plotted["equity_ratio"].fillna(0) < 0.8
+    reliable = plotted["equity_ratio_display"].notna()
+    under = reliable & (plotted["equity_ratio_display"] < 0.8)
     scatter = _base_figure()
     low = min(floor, plotted["burden_share"].min()) * 0.7
     high = max(plotted["y"].max(), plotted["burden_share"].max()) * 1.4
     scatter.add_trace(go.Scatter(x=[low, high], y=[low, high], mode="lines", name="Parity",
                                  line=dict(color=INK2, width=1, dash="dot"), hoverinfo="skip"))
-    for mask, name, colour in ((~under, "At or above 0.8× fair share", PRUSSIAN), (under, "Below 0.8× fair share", VERMILION)):
+    for mask, name, colour in ((reliable & ~under, "At or above 0.8×", PRUSSIAN), (under, "Below 0.8×", VERMILION),
+                               (~reliable, "Ratio withheld", FAINT)):
         group = plotted[mask]
+        ratios = group["equity_ratio_display"].map(lambda value: f"{value:.2f}" if pd.notna(value) else "Withheld")
         scatter.add_trace(go.Scatter(
             x=group["burden_share"], y=group["y"], mode="markers", name=name,
             marker=dict(color=colour, size=group["size"], opacity=0.72, line=dict(color=PAPER, width=1)),
-            customdata=np.column_stack([group["country_name"], group["trial_share"], group["equity_ratio"].fillna(0)]),
+            customdata=np.column_stack([group["country_name"], group["trial_share"], ratios, group["who_data_quality"]]),
             hovertemplate="<b>%{customdata[0]}</b><br>Burden share %{x:.2%}<br>Trial share %{customdata[1]:.2%}"
-                          "<br>Equity ratio %{customdata[2]:.2f}<extra></extra>"))
+                          "<br>Equity ratio %{customdata[2]}<br>WHO data quality %{customdata[3]}<extra></extra>"))
     span_low, span_high = np.log10(low), np.log10(high)
     # The largest-burden countries cluster in one corner, so their labels are set in a
     # column to the left of the cluster, spaced apart, with a leader line to each circle.
@@ -1150,7 +1234,7 @@ def render_dashboard(cause_code: str, years: list[int], extra_sites: int, strate
 
     # Fig. 4: countries per equity band, ordinal colours matching the map.
     band_labels = ["Critical <0.5", "Under 0.5–0.8", "Aligned 0.8–1.25", "Above 1.25–2", "High >2"]
-    bands = pd.cut(selected["equity_ratio"].fillna(0), [-np.inf, .5, .8, 1.25, 2, np.inf], labels=band_labels, right=False)
+    bands = pd.cut(selected["equity_ratio_display"], [-np.inf, .5, .8, 1.25, 2, np.inf], labels=band_labels, right=False)
     distribution = bands.value_counts(sort=False).reindex(band_labels).fillna(0)
     dist_fig = _base_figure()
     dist_fig.add_trace(go.Scatter(
@@ -1176,7 +1260,7 @@ def render_dashboard(cause_code: str, years: list[int], extra_sites: int, strate
     # the same distance as doubling. Ratios below 1/16 (including none) sit on
     # the axis floor.
     er_floor = 1 / 16
-    compare = scenario.nlargest(20, "burden_share").sort_values("burden_share").assign(
+    compare = scenario.loc[scenario["equity_ratio_display"].notna()].nlargest(20, "burden_share").sort_values("burden_share").assign(
         before=lambda d: d["equity_ratio"].fillna(0).clip(lower=er_floor),
         after=lambda d: d["equity_ratio_after"].fillna(0).clip(lower=er_floor))
     compare_fig = _base_figure()
@@ -1203,10 +1287,18 @@ def render_dashboard(cause_code: str, years: list[int], extra_sites: int, strate
         html.Div([html.B(f"{covered}/{all_countries}"), html.Span("Countries with any placement")]),
         html.Div([html.B(str(zero_site)), html.Span("Countries with none")]),
         html.Div([html.B("Weekdays"), html.Span("ClinicalTrials.gov refresh cadence")]),
+        html.Div([html.B(f"{outside_count:,}"), html.Span("Placements without a WHO estimate")]),
+        html.Div([html.B(f"{zero_burden_count:,}"), html.Span("Placements with zero estimated DALYs")]),
+        html.Div([html.B(quality_state.capitalize()), html.Span(quality_reason)]),
     ]
+    withdrawn = _legacy_withdrawn_placements(token, cause_code, start, end)
+    if withdrawn:
+        quality.append(html.Div([html.B(f"{withdrawn:,}"), html.Span(
+            "Withdrawn study–country listings identified within the historical snapshot"
+        )]))
     status = read_status()
     completed = status.get("completed_at")
-    ct_timestamp = status.get("ctgov_data_timestamp")
+    ct_timestamp, _ = _registry_provenance(token, cause_code)
     gold_time = datetime.fromtimestamp(GOLD_PATH.stat().st_mtime, tz=timezone.utc)
     shown_time = completed or gold_time.isoformat().replace("+00:00","Z")
     freshness_hours = (datetime.now(timezone.utc) - gold_time).total_seconds() / 3600
@@ -1214,6 +1306,9 @@ def render_dashboard(cause_code: str, years: list[int], extra_sites: int, strate
     badge_class = "freshness-badge live" if badge == "Live snapshot" else "freshness-badge"
     provenance = [
         html.Div([html.B("Clinical trial activity"), html.Span("ClinicalTrials.gov API v2"), html.Small(f"Upstream dataset: {ct_timestamp or 'not recorded'}")]),
+        html.Div([html.B("Results and recruitment evidence"),
+                  html.Small(f"Separate registry freeze: {evidence_snapshot().get('source_timestamp') or 'unavailable'}")]),
+        _classifier_review_provenance(cause_code),
         html.Div([html.B("Disease burden"), html.Span("WHO Global Health Estimates 2023, DALYs by country"), html.Small(f"Absolute DALYs per year; {_years_label(start, end)} uses estimate year(s) {selected['burden_years'].iloc[0]}")]),
         html.Div([html.B("Country economic context"), html.Span("World Bank ICP 2021 and World Development Indicators"),
                   html.Small("Country context. Budget scenarios use entered site costs.")]),
@@ -1221,14 +1316,18 @@ def render_dashboard(cause_code: str, years: list[int], extra_sites: int, strate
         html.Div([html.B("Metric definition"), html.Span("ER = study-country activity share / burden indicator share"), html.Small("Alignment score = 1 minus total variation distance")]),
         html.Div([html.B("Activity unit"), html.Span("Unique NCT study-country placement"), html.Small("Multiple facilities in one country are counted once in the current historical extract")]),
     ]
-    table = scenario[["country_iso3","trial_sites","burden_dalys","burden_rate_per_100k","trial_share","burden_share","equity_ratio","sites_to_parity"]].copy()
+    table = scenario[["country_iso3","trial_sites","burden_dalys","burden_rate_per_100k","trial_share","burden_share",
+                      "who_data_quality","expected_placements","equity_ratio_display","sites_to_parity"]].copy()
+    table["sites_to_parity"] = table["sites_to_parity"].where(table["equity_ratio_display"].notna())
     table["burden_dalys"] = table["burden_dalys"].round(0)
     table["burden_rate_per_100k"] = table["burden_rate_per_100k"].round(1)
-    table.columns = ["Country","Sites","DALYs per year","DALYs per 100k","Trial share","Burden share","Equity ratio","Sites to parity"]
+    table["expected_placements"] = table["expected_placements"].round(2)
+    table.columns = ["Country","Study–country placements","DALYs per year","DALYs per 100k","Trial share","Burden share",
+                     "WHO data quality","Expected placements","Equity ratio","Placements to parity"]
     table["Trial share"] = table["Trial share"].map(lambda x: f"{x:.2%}")
     table["Burden share"] = table["Burden share"].map(lambda x: f"{x:.2%}")
     table["Equity ratio"] = table["Equity ratio"].map(lambda x: f"{x:.2f}" if pd.notna(x) else "Not available")
-    table = table.sort_values("Sites to parity", ascending=False)
+    table = table.sort_values("Placements to parity", ascending=False)
     columns = [{"name": column, "id": column} for column in table.columns]
 
     sentence_name = SENTENCE_NAMES.get(cause_code, DISEASE_PATTERNS[cause_code][0])
@@ -1243,12 +1342,33 @@ def render_dashboard(cause_code: str, years: list[int], extra_sites: int, strate
     else:
         headline = f"No {sentence_name} trials started in {_years_label(start, end)}."
         dek = "Widen the range of years to compare research activity with burden."
+    if quality_state != "validated":
+        headline = f"Registered trial activity for {DISEASE_PATTERNS[cause_code][0]}"
+        dek = (f"{_years_label(start, end)} includes {total_sites:,.0f} study–country placements in the burden cohort. "
+               f"{quality_reason} The reference assumes activity proportional to DALYs.")
+    dek += (f" {outside_count:,} placements lack a comparable WHO burden estimate. "
+            f"Ratios are withheld below {MIN_EXPECTED_PLACEMENTS} expected placements.")
+    if withdrawn:
+        dek += f" At least {withdrawn:,} withdrawn listings remain in these legacy activity totals."
+    if quality_state == "not interpretable":
+        empty = _base_figure()
+        empty.add_annotation(text="Equity comparison withheld", x=.5, y=.5, xref="paper", yref="paper", showarrow=False)
+        table["Equity ratio"] = "Withheld"
+        table["Placements to parity"] = None
+        table = table.sort_values("Study–country placements", ascending=False)
+        return (
+            f"{total_sites:,.0f}", "Study–country pairs", f"{covered}", "Countries with trial activity",
+            "—", "Withheld", "—", "Withheld", "—", "Withheld",
+            empty, empty, empty, empty, "—", "Withheld", "—", "Withheld", "—", empty, empty,
+            quality, provenance, table.to_dict("records"), columns, badge, badge_class,
+            f"Updated {gold_time:%d %b %Y, %H:%M} UTC", headline, dek,
+        )
 
     return (
         f"{total_sites:,.0f}", "Study–country pairs",
         f"{covered}", f"of {all_countries} with a burden estimate",
         f"{align:.0f}", "of 100; 100 is proportional",
-        f"{underserved_burden:.0%}", "in countries below 0.8× fair share",
+        f"{underserved_burden:.0%}", "in countries with a reportable ratio below 0.8×",
         f"{theil:.2f}", "0 is proportional",
         map_fig, priority_fig, scatter, dist_fig,
         f"{scenario_align:.1f}", f"Assumption sensitivity P10 to P90: {sim.alignment_p10:.1f} to {sim.alignment_p90:.1f}",
@@ -1261,14 +1381,15 @@ def render_dashboard(cause_code: str, years: list[int], extra_sites: int, strate
 
 @lru_cache(maxsize=48)
 def _trial_site_counts(token: str, cause_code: str, start: int, end: int) -> pd.Series:
-    return listed_site_counts(_facilities(token), cause_code, start, end)
+    rows = _facilities(token)
+    return listed_site_counts(rows[rows["overall_status"].ne("WITHDRAWN")], cause_code, max(start, end - 4), end)
 
 
 @lru_cache(maxsize=48)
 def _activation_screen(token, cause, start, end, protocol, facility_date, enrolment_stamp, classification_stamp):
     statuses, _, enrolment_date = _planner_enrolment_evidence(cause, start, end, enrolment_stamp, classification_stamp)
     newer = statuses if facility_date and enrolment_date and enrolment_date > facility_date else None
-    return screen_sites(_facilities(token), cause, start, end, protocol, newer), enrolment_date if newer else None
+    return screen_sites(_facilities(token), cause, max(start, end - 4), end, protocol, newer), enrolment_date if newer else None
 
 
 @lru_cache(maxsize=48)
@@ -1452,6 +1573,11 @@ def _recruitment_scenarios(assumptions, cause, sites_by_country, use_benchmark):
             f"The U.S. comparison uses {local:.2f} participants per site per month for {sites_us:,} planned U.S. "
             f"sites, based on {rate['country_scope']}. It retains the pooled {median:.2f} rate for other sites."
         ))
+    if rate.get("participant_stage") == "randomised":
+        benchmark_notes.append(html.P(
+            "This benchmark measures randomised participants. The published-rate scenario uses that stage "
+            "throughout. A target at another enrolment stage needs a matching rate."
+        ))
     activation = PLANNING_BENCHMARKS["activation"]
     groups, matched = benchmark_opening_groups(sites_by_country, activation["countries"], assumptions.months)
     if groups:
@@ -1576,6 +1702,9 @@ def render_trial_plan(tab, cause_code, years, target, months, rate, budget, star
     if tab != "planner":
         return no_update, no_update
     title = f"Plan a trial for {DISEASE_PATTERNS[cause_code][0]}"
+    quality_state, quality_reason = _disease_quality(token, cause_code)
+    if quality_state == "not interpretable":
+        return title, html.P(f"Burden-based allocation is withheld for this disease. {quality_reason}", role="status")
     if any(value is None for value in (target, months, budget, startup, participant_cost)):
         return title, html.P("Complete the planning assumptions to calculate the country plan.", role="status")
     use_benchmark = rate is None
@@ -1593,9 +1722,7 @@ def render_trial_plan(tab, cause_code, years, target, months, rate, budget, star
                                        usd_cents(budget), usd_cents(startup), usd_cents(participant_cost))
         start, end = sorted(years)
         _, baseline = _scope(token, cause_code, start, end)
-        latest = read_status()
-        facility_date = (latest.get("ctgov_data_timestamp") if latest.get("state") == "ready"
-                         and latest.get("cause_code") in {"ALL", cause_code} else None)
+        facility_date, _ = _registry_provenance(token, cause_code)
         snapshot = enrolment_path(cause_code)
         enrolment_stamp = snapshot.stat().st_mtime_ns if snapshot.exists() else None
         classification_stamp = taxonomy_stamp()
@@ -1702,12 +1829,15 @@ def render_trial_plan(tab, cause_code, years, target, months, rate, budget, star
 
     gaps = plan[plan["country_iso3"].isin(pool.index[pool["candidates"].eq(0)]) & (plan["gap"] > 0)]
     note = [html.P(
-        f"From {_years_label(start, end)}, {int(pool['candidates'].sum()):,} distinct candidate facilities are in "
+        f"Using facility listings from {_years_label(max(start, end - 4), end)}, "
+        f"{int(pool['candidates'].sum()):,} candidate facilities are in "
         f"countries with measured disease burden. {listed:,} remain under the current screen. The allocation favours "
         "countries whose historical trial activity share falls below their share of disease burden. "
         "Country-level enrolment adds representation evidence wherever totals reconcile. Site budgets use entered "
         "costs until compatible local quotes can substantiate different costs."
     )]
+    note.append(html.P(f"{quality_reason} Listed facilities provide historical feasibility leads. "
+                       "The scenario uses the selected recruitment and cost assumptions."))
     feasibility_note = None
     if short:
         needed = assumptions.minimum_cost(assumptions.target) if assumptions.per_site * listed >= assumptions.target else None
@@ -1746,8 +1876,8 @@ def _shortfall_graphic(participants, target, budget_cents, needed_cents):
     if needed_cents is not None:
         rows.append(_gap_bar("Site budget", budget_cents, needed_cents,
                              _money(budget_cents / 100), _money(needed_cents / 100)))
-    caption = ("Hatching marks what is missing. Even with every listed site recruiting at the planning rate, "
-               "reaching the target needs the full cost shown; a more distributed plan needs more sites."
+    caption = ("Hatching marks the scenario shortfall. If every listed facility recruited at the planning rate, "
+               "the target would require at least the cost shown. A more distributed plan can require more sites."
                if needed_cents is not None else
                "Hatching marks what is missing. The named-site shortlist, recruitment rate and window "
                "cannot reach the target.")
@@ -1765,13 +1895,13 @@ def _trial_evidence_scope(cause, years):
     try:
         stamp = enrolment_path(cause).stat().st_mtime_ns
     except (FileNotFoundError, ValueError):
-        return [], {}, False
+        return [], {}, False, "unrecorded"
     cohort = _enrolment_source(cause, stamp, taxonomy_stamp())
     earlier, later = sorted(years)
     records = [row for row in cohort["records"] if row["interventional"] and earlier <= row["year"] <= later]
     evidence = evidence_snapshot()
     aligned = cohort["source_timestamp"] == evidence["source_timestamp"]
-    return records, evidence["records"] if aligned else {}, aligned
+    return records, evidence["records"] if aligned else {}, aligned, _enrolment_cohort_date(cohort)
 
 
 def _distribution_plot(counts, empty, unit, colour=PRUSSIAN):
@@ -1808,7 +1938,7 @@ def _distribution_plot(counts, empty, unit, colour=PRUSSIAN):
 def render_trial_evidence(tab, cause, years, dimension, _ticks):
     if tab != "trial-evidence":
         return (no_update,) * 5
-    rows, evidence, aligned = _trial_evidence_scope(cause, years)
+    rows, evidence, aligned, cohort_date = _trial_evidence_scope(cause, years)
     reviewed = reviewed_evidence()
     names = _resources(_snapshot_token()).set_index("country_iso3")["country_name"]
     country_counts, stop_categories, typed_evidence = Counter(), Counter(), []
@@ -1842,11 +1972,11 @@ def render_trial_evidence(tab, cause, years, dimension, _ticks):
         for label, value, detail in (
             ("Actual enrolment", f"{actual:,}", f"of {len(rows):,} studies in scope"),
             ("Stop reasons recorded", f"{stop_text:,}" if aligned else "Unavailable", f"{stopped:,} registered stops"),
-            ("Reported country counts", f"{country_trials:,}", f"of {posted:,} studies with posted results"),
+            ("Reconciled country counts", f"{country_trials:,}", f"of {len(rows):,} studies in scope"),
             ("Comparable planned and actual counts", f"{targets:,}", f"{sites:,} studies with reconciled site counts"),
         )
     ], className="ledger ledger-4")
-    summary = f"Interventional studies starting in {_years_label(*sorted(years))}."
+    summary = f"Interventional studies in {_years_label(*sorted(years))}. Facility cohort date {cohort_date}."
     if aligned:
         data_version = evidence_snapshot()["source_timestamp"].split("T")[0]
         summary += f" Registry evidence as of {data_version}."
@@ -1888,8 +2018,8 @@ def render_trial_evidence(tab, cause, years, dimension, _ticks):
         total = sum(country_counts.values())
         mapped = {names.get(key, key): 100 * value / total for key, value in country_counts.most_common(12)} if total else {}
         chart = _distribution_plot(mapped, "No reconciled country totals in this selection", "Share of reconciled enrolment (%)")
-        detail = (f"Top countries among {total:,} participants with reconciled country totals. "
-                  "Use the coverage above to judge how much of the disease’s enrolment this represents.")
+        detail = (f"Top countries among {total:,} participants across {country_trials:,} of {len(rows):,} "
+                  "selected studies with reconciled country totals. This is a selected reporting subset.")
     return (f"Recruitment decisions for {DISEASE_PATTERNS[cause][0]}", summary, ledger, chart, detail)
 
 
@@ -2011,6 +2141,9 @@ def _num(value: float, decimals: int = 0) -> str:
     Input("cause", "value"), Input("years", "value"), Input("snapshot-token", "data"),
 )
 def render_methods_example(cause_code: str, years: list[int], token: str):
+    state, reason = _disease_quality(token, cause_code)
+    if state == "not interpretable":
+        return html.P(reason, role="status")
     start, end = int(years[0]), int(years[1])
     _, selected = _scope(token, cause_code, start, end)
     cause_name = DISEASE_PATTERNS[cause_code][0]
@@ -2018,15 +2151,24 @@ def render_methods_example(cause_code: str, years: list[int], token: str):
     p_share, b_share = selected["trial_share"].to_numpy(), selected["burden_share"].to_numpy()
     tvd = 0.5 * np.abs(p_share - b_share).sum()
     theil = theil_index(p_share, b_share)
-    under = selected.loc[selected["equity_ratio"].fillna(0) < 0.8, "burden_share"].sum()
+    under = selected.loc[selected["equity_ratio_display"].lt(0.8), "burden_share"].sum()
     selected = selected.assign(parity=sites_to_parity(selected["trial_sites"], selected["burden_share"]))
     top = selected.sort_values("burden_share", ascending=False).head(6)
     rows = "\n".join(
         f"| {row.country_iso3} | {row.trial_sites:,.0f} | {_fmt_share(row.trial_share)} | {_fmt_share(row.burden_share)} "
-        f"| {row.equity_ratio:.2f} | {row.parity:,.1f} |"
+        f"| {f'{row.equity_ratio_display:.2f}' if pd.notna(row.equity_ratio_display) else 'Withheld'} | "
+        f"{f'{row.parity:,.1f}' if pd.notna(row.equity_ratio_display) else 'Withheld'} |"
         for row in top.itertuples()
     )
-    lead = top.iloc[0]
+    reportable = top[top["equity_ratio_display"].notna()]
+    lead = reportable.iloc[0] if not reportable.empty else None
+    worked = f"No country shown reaches {MIN_EXPECTED_PLACEMENTS} expected placements."
+    if lead is not None:
+        worked = rf"""
+For {lead.country_iso3}, $\text{{ER}} = {lead.trial_share:.4f} / {lead.burden_share:.4f} = {lead.equity_ratio_display:.2f}$.
+The parity comparison for this country is $x = \max\big(({lead.burden_share:.4f} \times {_num(total)} -
+{_num(lead.trial_sites)}) / (1 - {lead.burden_share:.4f}),\, 0\big) = {_num(lead.parity, 1)}$ additional placements.
+"""
 
     text = [f"""
 **Scope.** {cause_name}, {_years_label(start, end)}. The cohort has $N = {n}$ countries with measured burden and
@@ -2038,9 +2180,7 @@ $S = {_num(total)}$ study–country placements. Burden uses WHO estimate year(s)
 | --- | ---: | ---: | ---: | ---: | ---: |
 {rows}
 
-For {lead.country_iso3}: $\\text{{ER}} = {lead.trial_share:.4f} / {lead.burden_share:.4f} = {lead.equity_ratio:.2f}$, and
-$x = \\max\\big(({lead.burden_share:.4f} \\times {_num(total)} - {_num(lead.trial_sites)}) / (1 - {lead.burden_share:.4f}),\\, 0\\big) = {_num(lead.parity, 1)}$
-additional placements for {lead.country_iso3} alone.
+{worked}
 
 **Distribution measures.**
 

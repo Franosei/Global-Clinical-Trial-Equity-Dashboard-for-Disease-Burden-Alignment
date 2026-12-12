@@ -41,10 +41,12 @@ import numpy as np
 import pandas as pd
 import pycountry
 
+from .ctgov import _atomic_write_parquet
 from .global_health_sources import DISEASE_PATTERNS
 
 VALID_COUNTRY_ISO3 = frozenset(country.alpha_3 for country in pycountry.countries)
 REQUIRED_STUDY_TYPE = "INTERVENTIONAL"
+MIN_EXPECTED_PLACEMENTS = 5
 
 # ------------------------ Paths ------------------------
 
@@ -138,13 +140,16 @@ def burden_for_years(who: pd.DataFrame, start: int, end: int) -> pd.DataFrame:
     """Mean annual DALYs per country and cause for any year range."""
     available = sorted(int(year) for year in who["year"].unique())
     years = estimate_years_for(int(start), int(end), available)
-    columns = ["country_iso3", "cause_code", "cause_name", "burden_dalys", "burden_rate_per_100k",
+    columns = ["country_iso3", "cause_code", "cause_name", "burden_dalys", "burden_rate_per_100k", "who_data_quality",
                "burden_years", "metric_kind", "metric_label"]
     if not years:
         return pd.DataFrame(columns=columns)
-    chosen = who[who["year"].isin(years)]
+    chosen = who.loc[who["year"].isin(years)].copy()
+    if "who_data_quality" not in chosen:
+        chosen["who_data_quality"] = np.nan
     summary = (chosen.groupby(["country_iso3", "cause_code", "cause_name"], as_index=False)
-               .agg(burden_dalys=("dalys", "mean"), burden_rate_per_100k=("daly_rate_per_100k", "mean")))
+               .agg(burden_dalys=("dalys", "mean"), burden_rate_per_100k=("daly_rate_per_100k", "mean"),
+                    who_data_quality=("who_data_quality", "max")))
     label = ", ".join(str(year) for year in years)
     summary["burden_years"] = label
     summary["metric_kind"] = "absolute_dalys"
@@ -175,7 +180,8 @@ def scope_for_years(ct: pd.DataFrame, who: pd.DataFrame, cause_code: str, start:
     burden = burden_for_years(who[who["cause_code"] == cause_code], start, end)
     burden = burden[burden["country_iso3"].isin(VALID_COUNTRY_ISO3)].set_index("country_iso3")
     out = burden.join(trials, how="outer").reset_index()
-    out["trial_sites"] = out["trial_sites"].fillna(0.0)
+    out["trial_sites"] = out["trial_sites"].fillna(0).astype(int)
+    out["study_country_placements"] = out["trial_sites"]
     out["cause_code"] = cause_code
     out["year_start"], out["year_end"] = start, end
     observed = out["burden_dalys"].fillna(0) > 0
@@ -185,6 +191,8 @@ def scope_for_years(ct: pd.DataFrame, who: pd.DataFrame, cause_code: str, start:
     out["burden_share"] = np.where(observed, out["burden_dalys"].fillna(0) / max(burden_total, 1e-12), 0.0)
     with np.errstate(divide="ignore", invalid="ignore"):
         out["equity_ratio"] = np.where(out["burden_share"] > 0, out["trial_share"] / out["burden_share"], np.nan)
+    out["expected_placements"] = out["burden_share"] * trial_total
+    out["equity_ratio_display"] = out["equity_ratio"].where(out["expected_placements"] >= MIN_EXPECTED_PLACEMENTS)
     return out.sort_values("country_iso3").reset_index(drop=True)
 
 
@@ -246,7 +254,7 @@ def run_indices() -> pd.DataFrame:
             "gini_er_weighted","theil_T",
             "metric_kind","metric_label","study_type"
         ])
-        out.to_parquet(OUT_GOLD, index=False)
+        _atomic_write_parquet(out, OUT_GOLD)
         _info(f"Wrote {OUT_GOLD} (rows=0)")
         return out
 
@@ -289,7 +297,7 @@ def run_indices() -> pd.DataFrame:
             "gini_er_weighted","theil_T",
             "metric_kind","metric_label","study_type"
         ])
-        out.to_parquet(OUT_GOLD, index=False)
+        _atomic_write_parquet(out, OUT_GOLD)
         _info(f"Wrote {OUT_GOLD} (rows=0)")
         return out
 
@@ -317,7 +325,9 @@ def run_indices() -> pd.DataFrame:
 
     # IMPORTANT: Do NOT overwrite original columns with zeros.
     # For math, use filled helper columns (NaN -> 0 for totals/shares only).
-    df["_trial_sites_filled"]   = df["trial_sites"].fillna(0.0)
+    df["trial_sites"] = df["trial_sites"].fillna(0).astype(int)
+    df["study_country_placements"] = df["trial_sites"]
+    df["_trial_sites_filled"]   = df["trial_sites"]
     df["_burden_dalys_filled"]  = df["burden_dalys"].fillna(0.0)
     df["_burden_observed"] = df["_burden_dalys_filled"] > 0
     # The analytical cohort is countries with measured burden. CT.gov-only
@@ -350,6 +360,9 @@ def run_indices() -> pd.DataFrame:
     # ---- Equity Ratio: ER = trial_share / burden_share; undefined where burden_share==0
     with np.errstate(divide="ignore", invalid="ignore"):
         df["equity_ratio"] = np.where(df["burden_share"] > 0, df["trial_share"] / df["burden_share"], np.nan)
+    df["expected_placements"] = df["burden_share"] * df["trial_sites_total"]
+    df["equity_ratio_display"] = df["equity_ratio"].where(df["expected_placements"] >= MIN_EXPECTED_PLACEMENTS)
+    df["partial_interval"] = df["interval_end"].ge(datetime.now(timezone.utc).year)
 
     # ---- Trial density per 1k DALYs (use original burden; undefined if burden_dalys <= 0 or NaN)
     denom_density = (df["burden_dalys"] / 1_000.0)
@@ -382,7 +395,8 @@ def run_indices() -> pd.DataFrame:
     out_cols = [
         "country_iso3","interval_start","interval_end","interval_label",
         "cause_code","cause_name",
-        "trial_sites","burden_dalys","burden_rate_per_100k","burden_years",
+        "trial_sites","study_country_placements","burden_dalys","burden_rate_per_100k","burden_years","who_data_quality",
+        "partial_interval","expected_placements","equity_ratio_display",
         "trial_share","burden_share","equity_ratio",
         "trial_density_per_k_dalys",
         "gini_er_weighted","theil_T",
@@ -393,7 +407,8 @@ def run_indices() -> pd.DataFrame:
            .reset_index(drop=True))
 
     GOLD_DIR.mkdir(parents=True, exist_ok=True)
-    out.to_parquet(OUT_GOLD, index=False)
+    out.loc[out["partial_interval"], "interval_label"] += " (partial)"
+    _atomic_write_parquet(out, OUT_GOLD)
     _info(f"Wrote {OUT_GOLD} (rows={len(out)})")
 
     with pd.option_context("display.max_columns", None, "display.width", 160):

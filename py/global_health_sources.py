@@ -74,7 +74,8 @@ DISEASE_PATTERNS: Dict[str, Tuple[str, List[str]]] = {
     "TB":       ("Tuberculosis", ["tuberculosis", "tb", "mycobacterium tuberculosis"]),
     "MALARIA":  ("Malaria", ["malaria", "plasmodium"]),
     "LRI":      ("Lower respiratory infections", ["pneumonia", "lower respiratory tract infection", "lower respiratory infection",
-                 "bronchiolitis", "acute lower respiratory", "lri"]),
+                 "bronchiolitis", "acute lower respiratory", "lower resp tract infection",
+                 "respiratory syncytial virus", "rsv", "lri"]),
     "DIARR":    ("Diarrhoeal diseases", ["diarrhoea", "diarrhea", "diarrhoeal", "diarrheal", "gastroenteritis", "rotavirus",
                  "cholera", "shigella", "shigellosis"]),
     "HEPATITIS": ("Viral hepatitis", ["hepatitis b", "hepatitis c", "viral hepatitis", "hepatitis a", "hepatitis e",
@@ -85,16 +86,16 @@ DISEASE_PATTERNS: Dict[str, Tuple[str, List[str]]] = {
                  "lymphatic filariasis", "onchocerciasis", "trachoma", "rabies", "leprosy", "hookworm", "soil transmitted helminth",
                  "cysticercosis", "echinococcosis", "ascariasis", "trichuriasis", "fascioliasis", "clonorchiasis",
                  "opisthorchiasis", "sleeping sickness", "bilharzia", "river blindness", "hydatid", "filariasis",
-                 "hansen disease", "helminth"]),
+                 "hansen disease", "helminth", "ancylostomiasis", "necatoriasis"]),
     # Maternal and neonatal
     "MATERNAL": ("Maternal conditions", ["preeclampsia", "pre eclampsia", "eclampsia", "postpartum hemorrhage",
                  "postpartum haemorrhage", "gestational hypertension", "miscarriage", "ectopic pregnancy",
                  "hyperemesis gravidarum", "maternal sepsis", "puerperal", "post partum hemorrhage",
                  "pregnancy induced hypertension", "obstructed labor", "obstructed labour", "maternal mortality",
-                 "maternal death"]),
-    "NEON":     ("Neonatal conditions", ["neonatal", "newborn", "preterm infant", "preterm birth", "prematurity",
+                 "maternal death", "caesarean haemorrhage", "cesarean hemorrhage", "obstetric thromboembolism"]),
+    "NEON":     ("Neonatal conditions", ["preterm infant", "premature newborn", "preterm birth", "prematurity",
                  "birth asphyxia", "neonatal sepsis", "bronchopulmonary dysplasia", "neonatal encephalopathy",
-                 "hypoxic ischemic encephalopathy"]),
+                 "hypoxic ischemic encephalopathy", "neonatal jaundice", "infant respiratory distress syndrome"]),
     # Cancers
     "LUNG_CA":  ("Trachea, bronchus and lung cancers", ["lung cancer", "non small cell lung", "small cell lung", "nsclc",
                  "lung carcinoma", "lung neoplasm", "lung adenocarcinoma", "sclc", "bronchogenic carcinoma",
@@ -123,7 +124,7 @@ DISEASE_PATTERNS: Dict[str, Tuple[str, List[str]]] = {
     # previously made this numerator much broader than its burden denominator.
     "HHD":      ("Hypertensive heart disease", ["hypertensive heart disease", "hypertensive heart failure",
                   "hypertensive cardiomyopathy", "hypertensive cardiac disease"]),
-    "DIAB":     ("Diabetes mellitus", ["diabetes", "diabetic", "t2dm", "t1dm", "t2d", "t1d", "dm"]),
+    "DIAB":     ("Diabetes mellitus", ["diabetes", "diabetic", "t2dm", "t1dm", "t2d", "t1d", "type 1 dm", "type 2 dm"]),
     "KIDNEY":   ("Kidney diseases", ["chronic kidney", "kidney disease", "kidney failure", "renal failure",
                  "renal insufficiency", "end stage renal", "end stage kidney", "diabetic nephropathy",
                  "glomerulonephritis", "esrd", "eskd", "ckd", "dialysis"]),
@@ -132,7 +133,9 @@ DISEASE_PATTERNS: Dict[str, Tuple[str, List[str]]] = {
                  "emphysema", "chronic bronchitis"]),
     "ASTHMA":   ("Asthma", ["asthma", "asthmatic"]),
     # Mental and neurological
-    "DEPRESSION": ("Depressive disorders", ["depression", "depressive", "major depressive", "dysthymia", "dysthymic"]),
+    "DEPRESSION": ("Depressive disorders", ["major depressive", "major depression", "clinical depression",
+                   "unipolar depression", "depressive disorder", "dysthymia", "dysthymic", "seasonal affective disorder",
+                   "persistent depressive", "postpartum depression"]),
     "ANXIETY":  ("Anxiety disorders", ["anxiety disorder", "generalized anxiety", "generalised anxiety", "panic disorder",
                  "social anxiety", "agoraphobia", "phobia", "phobic disorder", "separation anxiety"]),
     "ALZH":     ("Alzheimer's disease and dementias", ["alzheimer", "dementia"]),
@@ -143,11 +146,11 @@ DISEASE_PATTERNS: Dict[str, Tuple[str, List[str]]] = {
                  "road injury", "transport injury", "car crash", "vehicle collision"]),
     "SELF_HARM": ("Self-harm", ["suicide", "suicidal", "self harm", "self injury", "self injurious", "parasuicide"]),
     # Inherited and congenital
-    "SICKLE":   ("Sickle cell disease", ["sickle cell", "drepanocytosis", "hbss", "hemoglobin ss", "haemoglobin ss"]),
+    "SICKLE":   ("Sickle cell disease", ["sickle cell", "sickle red cell", "sickle red blood cell", "drepanocytosis", "hbss", "hemoglobin ss", "haemoglobin ss"]),
     "CONGENITAL": ("Congenital anomalies", ["congenital heart", "congenital anomal", "congenital malformation",
                    "birth defect", "neural tube defect", "spina bifida", "cleft lip", "cleft palate", "down syndrome",
                    "trisomy 21", "tetralogy of fallot", "hypoplastic left heart", "gastroschisis",
-                   "congenital diaphragmatic hernia"]),
+                   "congenital diaphragmatic hernia", "meningomyelocele", "myelomeningocele", "congenital abnormalit"]),
 }
 
 # Phrases removed from condition text before matching, because they contain a
@@ -155,12 +158,20 @@ DISEASE_PATTERNS: Dict[str, Tuple[str, List[str]]] = {
 EXCLUDED_PHRASES: Dict[str, List[str]] = {
     "DIAB": ["diabetes insipidus"],
     "DEPRESSION": ["respiratory depression", "bone marrow depression", "marrow depression", "myocardial depression",
-                   "cortical spreading depression", "immune depression", "st segment depression"],
+                   "cortical spreading depression", "immune depression", "st segment depression", "bipolar depression"],
+    "LRI": ["bronchiolitis obliterans"],
     "HHD": ["pulmonary hypertension", "pulmonary arterial hypertension", "portal hypertension", "intracranial hypertension",
             "ocular hypertension", "gestational hypertension", "pregnancy induced hypertension", "intra abdominal hypertension"],
-    "DIARR": ["chemotherapy induced diarrhea", "chemotherapy induced diarrhoea", "irritable bowel syndrome with diarrhea"],
+    "DIARR": ["chemotherapy induced diarrhea", "chemotherapy induced diarrhoea",
+              "diarrhea predominant irritable bowel syndrome", "diarrhoea predominant irritable bowel syndrome",
+              "irritable bowel syndrome with diarrhea", "irritable bowel syndrome with diarrhoea",
+              "irritable bowel syndrome bile acid diarrhea", "ibs d"],
+    "MENING": ["cryptococcal meningitis", "neoplastic meningitis", "carcinomatous meningitis"],
+    "LIVER_CA": ["liver metastases", "hepatic metastases", "secondary liver cancer", "secondary liver neoplasm"],
+    "ALZH": ["aids dementia complex", "hiv associated dementia"],
+    "KIDNEY": ["acute kidney injury", "acute renal failure", "myeloma kidney"],
     "STROKE": ["heat stroke", "heatstroke"],
-    "NEON": ["neonatal diabetes"],
+    "NEON": ["neonatal diabetes", "healthy newborn"],
 }
 
 # A study mentioning any of these is not counted for the disease. WHO counts

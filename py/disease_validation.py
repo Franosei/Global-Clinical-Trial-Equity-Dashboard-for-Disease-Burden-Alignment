@@ -30,14 +30,16 @@ from pathlib import Path
 from typing import Iterable
 
 import pandas as pd
+import numpy as np
 import yaml
 
 from .ctgov import (
     BASE_CT_V2,
     INCLUDED_STUDY_TYPES,
+    MATCHER_VERSION,
     extract_condition_texts,
     http_get_json,
-    match_condition_to_cause,
+    match_disease,
 )
 from .global_health_sources import (
     DISEASE_PATTERNS,
@@ -68,6 +70,9 @@ PREDICTION_COLUMNS = [
     "stratum_population", "stratum_sample_size", "sample_weight",
 ]
 VALID_LABELS = {"include": True, "exclude": False}
+MIN_PRECISION_LOWER = 0.70
+MIN_RECALL_LOWER = 0.60
+SECOND_REVIEW_COLUMNS = ["second_label", "second_reviewer", "second_review_date"]
 
 
 def _now() -> str:
@@ -76,7 +81,7 @@ def _now() -> str:
 
 def rules_sha256() -> str:
     rows = rules_frame().to_csv(index=False, lineterminator="\n")
-    return hashlib.sha256(rows.encode("utf-8")).hexdigest()
+    return hashlib.sha256(f"{MATCHER_VERSION}\n{rows}".encode("utf-8")).hexdigest()
 
 
 def rules_frame() -> pd.DataFrame:
@@ -117,13 +122,8 @@ def load_review_queries(path: Path = QUERY_PATH) -> dict[str, list[str]]:
     return queries
 
 
-def predict(cause_code: str, conditions: Iterable[str]) -> bool:
-    cause_name, terms = DISEASE_PATTERNS[cause_code]
-    return match_condition_to_cause(
-        list(conditions), terms + [cause_name],
-        EXCLUDED_PHRASES.get(cause_code, ()),
-        EXCLUDE_STUDY_IF.get(cause_code, ()),
-    )
+def predict(cause_code: str, conditions: Iterable[str], supplemental: Iterable[str] = ()) -> bool:
+    return match_disease(cause_code, conditions, supplemental)
 
 
 def _study_record(study: dict, query: str) -> dict | None:
@@ -134,11 +134,12 @@ def _study_record(study: dict, query: str) -> dict | None:
     study_type = str(design.get("studyType") or "").upper()
     if not nct_id or study_type not in INCLUDED_STUDY_TYPES:
         return None
-    conditions = list(dict.fromkeys(extract_condition_texts(study)))
+    conditions = list(dict.fromkeys((protocol.get("conditionsModule") or {}).get("conditions") or []))
     return {
         "nct_id": str(nct_id),
         "brief_title": str(identity.get("briefTitle") or ""),
         "conditions_list": conditions,
+        "supplemental_conditions": list(dict.fromkeys(extract_condition_texts(study))),
         "source_queries_list": [query],
     }
 
@@ -194,6 +195,9 @@ def _merge_candidate(pool: dict[str, dict], candidate: dict) -> None:
     existing["conditions_list"] = list(dict.fromkeys(
         existing["conditions_list"] + candidate["conditions_list"]
     ))
+    existing["supplemental_conditions"] = list(dict.fromkeys(
+        existing["supplemental_conditions"] + candidate["supplemental_conditions"]
+    ))
 
 
 def generate_sample(
@@ -214,6 +218,9 @@ def generate_sample(
         )
 
     queries_by_cause = load_review_queries()
+    previous_ids = set()
+    if REVIEW_PATH.exists():
+        previous_ids = set(pd.read_csv(REVIEW_PATH, usecols=["nct_id"])["nct_id"])
     review_rows: list[dict] = []
     prediction_rows: list[dict] = []
     populations: dict[str, dict[str, int]] = {}
@@ -224,12 +231,12 @@ def generate_sample(
         for query in queries:
             for study in _query_studies(query, max_records=max_records_per_query):
                 candidate = _study_record(study, query)
-                if candidate:
+                if candidate and candidate["nct_id"] not in previous_ids:
                     _merge_candidate(pool, candidate)
 
         for candidate in pool.values():
             candidate["classifier_prediction"] = predict(
-                cause_code, candidate["conditions_list"]
+                cause_code, candidate["conditions_list"], candidate["supplemental_conditions"]
             )
 
         strata = {
@@ -263,6 +270,7 @@ def generate_sample(
                     "reviewer": "",
                     "review_date": "",
                     "review_notes": "",
+                    **dict.fromkeys(SECOND_REVIEW_COLUMNS, ""),
                 })
                 prediction_rows.append({
                     "review_id": review_id,
@@ -273,7 +281,7 @@ def generate_sample(
                     "sample_weight": weight,
                 })
 
-    review = pd.DataFrame(review_rows, columns=REVIEW_COLUMNS).sort_values(
+    review = pd.DataFrame(review_rows, columns=[*REVIEW_COLUMNS, *SECOND_REVIEW_COLUMNS]).sort_values(
         ["cause_code", "review_id"]
     )
     predictions = pd.DataFrame(prediction_rows, columns=PREDICTION_COLUMNS).sort_values(
@@ -314,6 +322,52 @@ def _safe_ratio(numerator: float, denominator: float) -> float:
     return numerator / denominator if denominator else math.nan
 
 
+def _metric_bounds(labeled: pd.DataFrame, cause: str) -> tuple[float, float, float, float]:
+    if labeled.empty:
+        return (math.nan,) * 4
+    rng = np.random.default_rng(sum(map(ord, cause)))
+    totals = np.zeros((2000, 3))
+    for _, group in labeled.groupby("sampling_stratum"):
+        pred = group["classifier_prediction"].to_numpy(bool)
+        actual = group["actual_positive"].to_numpy(bool)
+        values = np.column_stack((pred & actual, pred, actual)) * group["sample_weight"].to_numpy()[:, None]
+        totals += values[rng.integers(len(group), size=(len(totals), len(group)))].sum(axis=1)
+    result = []
+    for index, domain in enumerate(("classifier_prediction", "actual_positive"), start=1):
+        valid = totals[:, index] > 0
+        if not valid.any():
+            result.extend([math.nan, math.nan])
+            continue
+        lo, hi = np.quantile(totals[valid, 0] / totals[valid, index], [0.025, 0.975])
+        weights = labeled.loc[labeled[domain].astype(bool), "sample_weight"].to_numpy()
+        n = weights.sum() ** 2 / np.square(weights).sum()
+        correct = labeled["classifier_prediction"] & labeled["actual_positive"].astype(bool)
+        p = labeled.loc[correct, "sample_weight"].sum() / weights.sum()
+        z = 1.959964
+        midpoint = (p + z * z / (2 * n)) / (1 + z * z / n)
+        margin = z * np.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / (1 + z * z / n)
+        # Protect the zero-error strata where the bootstrap can be degenerate.
+        result.extend([max(0.0, min(lo, midpoint - margin)), min(1.0, max(hi, midpoint + margin))])
+    return tuple(result)
+
+
+def _review_agreement(disease: pd.DataFrame) -> tuple[int, float]:
+    if not set(SECOND_REVIEW_COLUMNS) <= set(disease):
+        return 0, math.nan
+    valid = (disease["is_labeled"] & disease["second_label"].isin(VALID_LABELS)
+             & disease["reviewer"].str.strip().ne("")
+             & disease["second_reviewer"].str.strip().ne("")
+             & disease["second_reviewer"].str.strip().str.casefold().ne(disease["reviewer"].str.strip().str.casefold())
+             & pd.to_datetime(disease["second_review_date"], format="%Y-%m-%d", errors="coerce").notna())
+    pairs = disease.loc[valid]
+    if pairs.empty:
+        return 0, math.nan
+    a = pairs["review_label"].eq("include")
+    b = pairs["second_label"].eq("include")
+    chance = a.mean() * b.mean() + (1 - a.mean()) * (1 - b.mean())
+    return len(pairs), _safe_ratio((a == b).mean() - chance, 1 - chance)
+
+
 def score_reviews(
     review_path: Path = REVIEW_PATH,
     predictions_path: Path = PREDICTIONS_PATH,
@@ -349,8 +403,13 @@ def score_reviews(
         lambda value: str(value).strip().lower() in {"true", "1"}
     )
     merged["sample_weight"] = pd.to_numeric(merged["sample_weight"], errors="raise")
+    if not np.isfinite(merged["sample_weight"]).all() or merged["sample_weight"].le(0).any():
+        raise ValueError("Sampling weights must be positive finite numbers")
     merged["is_labeled"] = merged["review_label"].isin(VALID_LABELS)
     merged["actual_positive"] = merged["review_label"].map(VALID_LABELS)
+    manifest = review_path.with_name(METADATA_PATH.name)
+    sealed_hash = json.loads(manifest.read_text(encoding="utf-8")).get("rules_sha256") if manifest.exists() else None
+    current = sealed_hash == rules_sha256()
 
     rows: list[dict] = []
     for cause_code, (cause_name, _) in DISEASE_PATTERNS.items():
@@ -363,6 +422,18 @@ def score_reviews(
         fp = float(weight[pred & ~actual].sum())
         fn = float(weight[~pred & actual].sum())
         tn = float(weight[~pred & ~actual].sum())
+        p_low, p_high, r_low, r_high = _metric_bounds(labeled, cause_code)
+        paired, kappa = _review_agreement(disease)
+        signed = (len(labeled) == len(disease) and len(labeled) >= min_reviewed_per_disease
+                  and labeled["reviewer"].str.strip().ne("").all()
+                  and pd.to_datetime(labeled["review_date"], format="%Y-%m-%d", errors="coerce").notna().all())
+        agreement_ok = paired >= math.ceil(0.20 * len(disease)) and kappa >= 0.8
+        if not current or not independently_verified or not signed or not agreement_ok:
+            state = "unverified"
+        elif p_low >= MIN_PRECISION_LOWER and r_low >= MIN_RECALL_LOWER:
+            state = "passed"
+        else:
+            state = "not interpretable"
         rows.append({
             "cause_code": cause_code,
             "cause_name": cause_name,
@@ -376,6 +447,10 @@ def score_reviews(
             "weighted_tn": tn,
             "precision": _safe_ratio(tp, tp + fp),
             "recall": _safe_ratio(tp, tp + fn),
+            "precision_lower": p_low, "precision_upper": p_high,
+            "recall_lower": r_low, "recall_upper": r_high,
+            "signed": signed, "second_reviewed": paired, "cohen_kappa": kappa,
+            "interpretability": state,
             "near_matches_reviewed": int((~pred).sum()) if len(labeled) else 0,
         })
     metrics = pd.DataFrame(rows)
@@ -383,9 +458,8 @@ def score_reviews(
     has_metrics = metrics["precision"].notna() & metrics["recall"].notna()
     enough = metrics["reviewed"] >= min_reviewed_per_disease
     named_reviewers = review.loc[review["review_label"].isin(VALID_LABELS), "reviewer"].str.strip()
-    reviewer_complete = bool(len(named_reviewers)) and bool(named_reviewers.ne("").all())
-    review_complete = bool((has_metrics & enough).all()) and reviewer_complete
-    validation_complete = review_complete and independently_verified
+    review_complete = bool((has_metrics & enough & metrics["signed"]).all())
+    validation_complete = bool(metrics["interpretability"].eq("passed").all())
     summary = {
         "generated_at_utc": _now(),
         "diseases_expected": len(DISEASE_PATTERNS),
@@ -395,7 +469,9 @@ def score_reviews(
         "independently_verified": independently_verified,
         "validation_complete": validation_complete,
         "reviewers": sorted(set(named_reviewers[named_reviewers.ne("")])),
-        "rules_sha256": rules_sha256(),
+        "rules_sha256": sealed_hash,
+        "current_rules_sha256": rules_sha256(),
+        "disease_states": dict(zip(metrics["cause_code"], metrics["interpretability"])),
     }
     metrics_path.parent.mkdir(parents=True, exist_ok=True)
     metrics.to_csv(metrics_path, index=False)
@@ -414,10 +490,12 @@ def _write_report(metrics: pd.DataFrame, summary: dict, path: Path) -> None:
     lines = [
         "# Disease matching validation",
         "",
-        f"**Status: {status}.** Generated {summary['generated_at_utc']}. ",
-        "The status becomes complete only when every disease has enough usable labels, "
-        "precision and recall are estimable, reviewers are named, and the project owner "
-        "records that the review was independently verified.",
+        f"**Status: {status}.** Generated {summary['generated_at_utc']}.",
+        f"Independent verification recorded: {'yes' if summary['independently_verified'] else 'no'}.",
+        "Named reviewers: " + (", ".join(summary["reviewers"]) or "none"),
+        f"Rules at sampling: `{summary['rules_sha256'] or 'unsealed'}`. Current rules: `{summary['current_rules_sha256']}`.",
+        "The release check requires dated labels, a second blinded review on at least 20% of each cohort, "
+        "Cohen’s κ of at least 0.8 and lower precision and recall bounds of 70% and 60%, respectively.",
         "",
         "## Method",
         "",
@@ -430,18 +508,21 @@ def _write_report(metrics: pd.DataFrame, summary: dict, path: Path) -> None:
         "",
         "Precision and recall use inverse-sampling weights because classifier-negative "
         "near-matches are deliberately over-sampled. The estimates describe the published "
-        "ClinicalTrials.gov search frame, not all possible registry terminology. Contract "
+        "relevance-truncated ClinicalTrials.gov search frame. Bounds use stratified bootstrap "
+        "with a weighted Wilson envelope to protect zero-error strata. Contract "
         "tests and records used to tune the rules must not be added to the blinded sample.",
         "",
         "## Results by disease",
         "",
-        "| Disease | Reviewed | Near matches | Precision | Recall |",
-        "| --- | ---: | ---: | ---: | ---: |",
+        "| Disease | Labelled | Precision (95% bounds) | Recall (95% bounds) | Second review | κ | State |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | --- |",
     ]
     for row in metrics.itertuples(index=False):
         lines.append(
-            f"| {row.cause_name} | {row.reviewed} | {row.near_matches_reviewed} | "
-            f"{_metric(row.precision)} | {_metric(row.recall)} |"
+            f"| {row.cause_name} | {row.reviewed} | {_metric(row.precision)} "
+            f"({_metric(row.precision_lower)}–{_metric(row.precision_upper)}) | {_metric(row.recall)} "
+            f"({_metric(row.recall_lower)}–{_metric(row.recall_upper)}) | {row.second_reviewed} | "
+            f"{row.cohen_kappa:.2f} | {row.interpretability} |"
         )
     lines.extend([
         "",
@@ -464,9 +545,8 @@ def _write_report(metrics: pd.DataFrame, summary: dict, path: Path) -> None:
         "## Reproduction",
         "",
         "```powershell",
-        "py -m py.disease_validation sample --per-stratum 20",
-        "# Complete review_sample.csv without opening review_predictions.csv.",
-        "py -m py.disease_validation score --min-reviewed-per-disease 10",
+        "# Complete the follow-up review_sample.csv without opening review_predictions.csv.",
+        "py -m py.disease_validation score --input-dir data/validation/disease_matching/next_review --min-reviewed-per-disease 10",
         "```",
         "",
     ])
@@ -488,26 +568,37 @@ def main() -> None:
     sample.add_argument("--max-records-per-query", type=int, default=250)
     sample.add_argument("--seed", type=int, default=20261122)
     sample.add_argument("--force", action="store_true")
+    sample.add_argument("--output-dir", type=Path, default=OUT_DIR)
     score = sub.add_parser("score", help="Score completed human labels and write the report")
     score.add_argument("--min-reviewed-per-disease", type=int, default=10)
+    score.add_argument("--input-dir", type=Path, default=OUT_DIR)
     args = parser.parse_args()
 
     if args.command == "rules":
         frame = publish_rules()
         print(f"Wrote {RULES_PATH} ({len(frame)} rules)")
     elif args.command == "sample":
+        directory = args.output_dir
         review, predictions = generate_sample(
             per_stratum=args.per_stratum,
             max_records_per_query=args.max_records_per_query,
             seed=args.seed,
             force=args.force,
+            review_path=directory / REVIEW_PATH.name,
+            predictions_path=directory / PREDICTIONS_PATH.name,
+            metadata_path=directory / METADATA_PATH.name,
         )
-        print(f"Wrote blinded review: {REVIEW_PATH} ({len(review)} records)")
-        print(f"Wrote sealed predictions: {PREDICTIONS_PATH} ({len(predictions)} records)")
+        print(f"Wrote blinded review: {directory / REVIEW_PATH.name} ({len(review)} records)")
+        print(f"Wrote sealed predictions: {directory / PREDICTIONS_PATH.name} ({len(predictions)} records)")
     else:
         metrics, summary = score_reviews(
             min_reviewed_per_disease=args.min_reviewed_per_disease,
             independently_verified=_verified_from_config(),
+            review_path=args.input_dir / REVIEW_PATH.name,
+            predictions_path=args.input_dir / PREDICTIONS_PATH.name,
+            metrics_path=args.input_dir / METRICS_PATH.name,
+            summary_path=args.input_dir / SUMMARY_PATH.name,
+            report_path=REPORT_PATH if args.input_dir == OUT_DIR else args.input_dir / REPORT_PATH.name,
         )
         print(metrics[["cause_code", "reviewed", "precision", "recall"]].to_string(index=False))
         print(json.dumps(summary, indent=2))

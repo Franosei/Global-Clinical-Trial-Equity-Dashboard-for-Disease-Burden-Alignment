@@ -1,0 +1,147 @@
+{
+  "generated_at_utc": "2026-12-12T12:41:24+00:00",
+  "seed": 20261212,
+  "per_stratum": 20,
+  "max_records_per_query": 250,
+  "study_types": [
+    "INTERVENTIONAL"
+  ],
+  "search_frame": "config/disease_review_queries.yaml",
+  "rules_sha256": "05f8c545d93d47136dde07160034673f915fcd1cba09d0601066757b1ed15ff3",
+  "populations": {
+    "HIV": {
+      "classifier_positive": 194,
+      "classifier_negative": 30
+    },
+    "TB": {
+      "classifier_positive": 262,
+      "classifier_negative": 14
+    },
+    "MALARIA": {
+      "classifier_positive": 213,
+      "classifier_negative": 4
+    },
+    "LRI": {
+      "classifier_positive": 120,
+      "classifier_negative": 273
+    },
+    "DIARR": {
+      "classifier_positive": 239,
+      "classifier_negative": 308
+    },
+    "HEPATITIS": {
+      "classifier_positive": 181,
+      "classifier_negative": 28
+    },
+    "MENING": {
+      "classifier_positive": 258,
+      "classifier_negative": 46
+    },
+    "MEASLES": {
+      "classifier_positive": 96,
+      "classifier_negative": 50
+    },
+    "NTD": {
+      "classifier_positive": 483,
+      "classifier_negative": 52
+    },
+    "MATERNAL": {
+      "classifier_positive": 316,
+      "classifier_negative": 349
+    },
+    "NEON": {
+      "classifier_positive": 50,
+      "classifier_negative": 412
+    },
+    "LUNG_CA": {
+      "classifier_positive": 181,
+      "classifier_negative": 29
+    },
+    "BREAST_CA": {
+      "classifier_positive": 332,
+      "classifier_negative": 43
+    },
+    "CERVIX_CA": {
+      "classifier_positive": 42,
+      "classifier_negative": 189
+    },
+    "COLORECTAL_CA": {
+      "classifier_positive": 220,
+      "classifier_negative": 23
+    },
+    "LIVER_CA": {
+      "classifier_positive": 190,
+      "classifier_negative": 134
+    },
+    "STOMACH_CA": {
+      "classifier_positive": 150,
+      "classifier_negative": 97
+    },
+    "PROSTATE_CA": {
+      "classifier_positive": 186,
+      "classifier_negative": 24
+    },
+    "IHD": {
+      "classifier_positive": 143,
+      "classifier_negative": 131
+    },
+    "STROKE": {
+      "classifier_positive": 188,
+      "classifier_negative": 53
+    },
+    "HHD": {
+      "classifier_positive": 8,
+      "classifier_negative": 294
+    },
+    "DIAB": {
+      "classifier_positive": 326,
+      "classifier_negative": 175
+    },
+    "KIDNEY": {
+      "classifier_positive": 109,
+      "classifier_negative": 246
+    },
+    "COPD": {
+      "classifier_positive": 206,
+      "classifier_negative": 226
+    },
+    "ASTHMA": {
+      "classifier_positive": 184,
+      "classifier_negative": 4
+    },
+    "DEPRESSION": {
+      "classifier_positive": 79,
+      "classifier_negative": 269
+    },
+    "ANXIETY": {
+      "classifier_positive": 38,
+      "classifier_negative": 360
+    },
+    "ALZH": {
+      "classifier_positive": 215,
+      "classifier_negative": 201
+    },
+    "CIRRHOSIS": {
+      "classifier_positive": 236,
+      "classifier_negative": 62
+    },
+    "RTI": {
+      "classifier_positive": 15,
+      "classifier_negative": 44
+    },
+    "SELF_HARM": {
+      "classifier_positive": 270,
+      "classifier_negative": 79
+    },
+    "SICKLE": {
+      "classifier_positive": 197,
+      "classifier_negative": 1
+    },
+    "CONGENITAL": {
+      "classifier_positive": 23,
+      "classifier_negative": 160
+    }
+  },
+  "review_rows": 1246,
+  "blinded": "Classifier predictions are stored only in review_predictions.csv."
+}

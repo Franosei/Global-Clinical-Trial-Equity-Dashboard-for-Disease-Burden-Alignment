@@ -6,7 +6,8 @@ the disease. The negative cases are false positives the earlier matcher made.
 
 import pytest
 
-from py.ctgov import match_condition_to_cause
+from py.ctgov import facility_key, match_condition_to_cause, match_disease, year_details
+from py.enrolment import country_code
 from py.global_health_sources import (
     DISEASE_GROUPS,
     DISEASE_PATTERNS,
@@ -127,3 +128,50 @@ def test_every_disease_is_defined_once_everywhere():
 def test_composite_causes_use_disjoint_who_codes():
     for codes, _ in GHE_CAUSES.values():
         assert len(codes) == len(set(codes))
+
+
+@pytest.mark.parametrize("cause,registered,derived,expected", [
+    ("ANXIETY", ["Preoperative anxiety"], ["Anxiety Disorders"], False),
+    ("DEPRESSION", ["Depressive symptoms"], ["Depressive Disorder"], False),
+    ("DEPRESSION", ["Seasonal affective disorder"], [], True),
+    ("LIVER_CA", ["Carcinoma, Hepatocellular"], [], True),
+    ("LIVER_CA", ["Liver metastases"], ["Liver Neoplasms"], False),
+    ("COPD", ["Bronchitis, Chronic"], [], True),
+    ("RTI", ["Accidents, Traffic"], [], True),
+    ("TB", ["Bacterial Pleural Effusion Other Than Tuberculosis"], ["Tuberculosis"], False),
+    ("DIAB", ["Dermatomyositis"], [], False),
+    ("DIARR", ["Diarrhea Predominant Irritable Bowel Syndrome"], [], False),
+    ("LRI", ["COVID-19", "Pneumonia, Viral"], [], False),
+    ("LRI", ["COVID-19", "Community-acquired Pneumonia"], [], True),
+    ("LRI", ["Bronchiolitis Obliterans Syndrome"], ["Bronchiolitis"], False),
+    ("LRI", ["Respiratory Syncytial Virus"], [], True),
+    ("NEON", ["Healthy newborn", "HBV vaccination"], [], False),
+    ("CONGENITAL", ["Meningomyelocele"], [], True),
+    ("ALZH", ["AIDS dementia complex"], ["Dementia"], False),
+    ("KIDNEY", ["Septic acute kidney injury"], [], False),
+])
+def test_audit_classifier_regressions(cause, registered, derived, expected):
+    assert match_disease(cause, registered, derived) is expected
+
+
+def test_location_identity_is_exact_and_preserves_territories():
+    assert country_code("Hong Kong SAR") == "HKG"
+    assert country_code("Macau") == "MAC"
+    assert country_code("Taiwan") == "TWN"
+    assert country_code("Côte d’Ivoire") == "CIV"
+    assert country_code("Democratic Republic of the Congo") == "COD"
+    assert country_code("The Gambia") == "GMB"
+    assert country_code("North America") is None
+    assert country_code("Serbia and Montenegro") is None
+    assert country_code("Virgin Islands") is None
+    assert facility_key("Áclires Argentina S.R.L.", "Buenos Aires", "ARG") == facility_key(
+        "Aclires Argentina SRL", "Buenos-Aires", "ARG",
+    )
+    assert facility_key("Hospital", "Paris", "FRA") != facility_key("Hospital", "Paris", "USA")
+
+
+def test_registry_dates_retain_the_used_field_and_actuality():
+    assert year_details({"startDateStruct": {"date": "2026-10", "type": "ESTIMATED"}}) == (2026, "start", "ESTIMATED")
+    assert year_details({"primaryCompletionDateStruct": {"date": "2024-03", "type": "ACTUAL"}}) == (
+        2024, "primary_completion", "ACTUAL",
+    )

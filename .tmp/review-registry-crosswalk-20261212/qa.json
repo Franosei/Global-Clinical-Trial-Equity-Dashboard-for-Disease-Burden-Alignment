@@ -1,0 +1,143 @@
+{
+  "registry_timestamp": "2026-12-11T10:00:07",
+  "diseases": 33,
+  "aggregated_rows": 67744,
+  "study_country_placements": 208486,
+  "facility_rows": 1238925,
+  "gold_rows": 41382,
+  "country_alias_counts": {
+    "CIV": 74,
+    "COD": 70,
+    "GMB": 58,
+    "MMR": 23,
+    "PSE": 17,
+    "BRN": 4,
+    "ATF": 1,
+    "VAT": 1
+  },
+  "analytical_ready": true,
+  "operational_ready": false,
+  "checks": [
+    {
+      "check": "Required snapshots",
+      "status": "PASS",
+      "detail": "All required snapshots exist"
+    },
+    {
+      "check": "Interventional-only numerator",
+      "status": "PASS",
+      "detail": "Observed study types: ['INTERVENTIONAL']"
+    },
+    {
+      "check": "Trial disease coverage",
+      "status": "PASS",
+      "detail": "Expected 33 diseases; found 33"
+    },
+    {
+      "check": "Non-negative trial activity",
+      "status": "PASS",
+      "detail": "Rows: 67,744"
+    },
+    {
+      "check": "Unique trial aggregates",
+      "status": "PASS",
+      "detail": "One row per country-year-disease-phase-study type"
+    },
+    {
+      "check": "Interventional-only capacity layer",
+      "status": "PASS",
+      "detail": "Observed facility study types: ['INTERVENTIONAL']"
+    },
+    {
+      "check": "Unique facility records",
+      "status": "PASS",
+      "detail": "Facility rows: 1,238,925"
+    },
+    {
+      "check": "WHO cause-code contract",
+      "status": "PASS",
+      "detail": "Verified 33 disease mappings"
+    },
+    {
+      "check": "Finite non-negative burden",
+      "status": "PASS",
+      "detail": "185 countries; 8 estimate years"
+    },
+    {
+      "check": "Unique gold cohorts",
+      "status": "PASS",
+      "detail": "One row per country-interval-disease"
+    },
+    {
+      "check": "Explicit gold placement counts",
+      "status": "PASS",
+      "detail": "The canonical count is populated and agrees with the legacy alias"
+    },
+    {
+      "check": "Small-denominator display protection",
+      "status": "PASS",
+      "detail": "Unstable country ratios are withheld below five expected placements"
+    },
+    {
+      "check": "Canonical disease labels",
+      "status": "PASS",
+      "detail": "Display labels are metadata keyed by stable disease code"
+    },
+    {
+      "check": "Probability-simplex shares",
+      "status": "PASS",
+      "detail": "Checked 198 interval-disease cohorts"
+    },
+    {
+      "check": "Burden-cohort denominator",
+      "status": "PASS",
+      "detail": "Countries without measured burden contribute zero trial share"
+    },
+    {
+      "check": "Gold provenance",
+      "status": "PASS",
+      "detail": "Gold study types: ['INTERVENTIONAL']"
+    },
+    {
+      "check": "Protocol-specific costs",
+      "status": "WARN",
+      "detail": "Default costs are placeholders; replace and approve them before an operational decision"
+    },
+    {
+      "check": "External disease-classifier validation",
+      "status": "WARN",
+      "detail": "The scored review predates the current matching rules and must be repeated"
+    },
+    {
+      "check": "Equity interpretability (ANXIETY)",
+      "status": "WARN",
+      "detail": "The historical registry extract includes symptom-only studies."
+    },
+    {
+      "check": "Equity interpretability (CONGENITAL)",
+      "status": "WARN",
+      "detail": "The historical extract misses many qualifying congenital conditions."
+    },
+    {
+      "check": "Equity interpretability (HHD)",
+      "status": "WARN",
+      "detail": "Recorded trial conditions do not cover enough of the WHO hypertensive heart disease construct."
+    },
+    {
+      "check": "Equity interpretability (LRI)",
+      "status": "WARN",
+      "detail": "The historical extract misses qualifying infections and needs a reviewed rebuild."
+    },
+    {
+      "check": "Equity interpretability (RTI)",
+      "status": "WARN",
+      "detail": "Road traffic mechanisms are rarely recorded in trauma trial conditions."
+    },
+    {
+      "check": "Candidate-site feasibility",
+      "status": "WARN",
+      "detail": "Registry location history is an activity proxy, not evidence of activation, enrolment or spare capacity"
+    }
+  ],
+  "recovered_country_placements": 248
+}

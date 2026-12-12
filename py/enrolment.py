@@ -6,7 +6,6 @@ import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
-from functools import lru_cache
 import gzip
 import json
 from pathlib import Path
@@ -14,10 +13,10 @@ import re
 from tempfile import NamedTemporaryFile
 
 import pandas as pd
-import pycountry
 
 from .ctgov import BASE_CT_V2, OUT_FACILITIES, get_api_version, session_with_retries, standardize_phase_v2
 from .global_health_sources import DISEASE_PATTERNS
+from .geography import country_code
 
 SNAPSHOT_DIR = OUT_FACILITIES.parents[1] / "enrolment"
 BATCH_SIZE = 150
@@ -31,25 +30,6 @@ FIELDS = ",".join((
     "resultsSection.baselineCharacteristicsModule",
     "derivedSection.miscInfoModule.removedCountries",
 ))
-COUNTRY_ALIASES = {
-    "czech republic": "CZE", "south korea": "KOR", "republic of korea": "KOR",
-    "russia": "RUS", "taiwan": "TWN", "turkey": "TUR", "turkey (türkiye)": "TUR", "vietnam": "VNM",
-    "united states of america": "USA", "great britain": "GBR", "the bahamas": "BHS", "reunion": "REU",
-}
-
-
-@lru_cache(maxsize=1024)
-def country_code(label: str) -> str | None:
-    """Resolve exact country names and documented aliases. Regions remain unknown."""
-    label = label.strip()
-    if len(label) < 3:
-        return None
-    if label.casefold() in COUNTRY_ALIASES:
-        return COUNTRY_ALIASES[label.casefold()]
-    try:
-        return pycountry.countries.lookup(label).alpha_3
-    except LookupError:
-        return None
 
 
 def count(value: object) -> int | None:
@@ -185,6 +165,15 @@ def cohort_for(cause_code: str) -> dict[str, int]:
 
 def fetch_snapshot(cause_code: str) -> dict:
     cohort = cohort_for(cause_code)
+    cohort_stamp = None
+    try:
+        dates = pd.read_parquet(OUT_FACILITIES, columns=["registry_data_timestamp"],
+                                filters=[("cause_code", "==", cause_code)])["registry_data_timestamp"]
+    except (KeyError, ValueError):
+        pass  # Legacy facility cohorts did not record the upstream version on each row.
+    else:
+        if not dates.empty and dates.notna().all() and dates.nunique() == 1:
+            cohort_stamp = dates.iloc[0]
     ids = sorted(cohort)
     version = get_api_version()
     records = {}
@@ -225,6 +214,7 @@ def fetch_snapshot(cause_code: str) -> dict:
         "cause": cause_code,
         "source": BASE_CT_V2,
         "source_timestamp": version.get("dataTimestamp"),
+        "cohort_source_timestamp": cohort_stamp,
         "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "missing_from_api": missing,
         "unrequested_api_ids": sorted(unrequested),
