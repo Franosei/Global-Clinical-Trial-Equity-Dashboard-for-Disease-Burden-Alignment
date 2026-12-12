@@ -107,13 +107,13 @@ The dashboard separates the reproducible public-data screening layer from eviden
 | Clinical specificity | Broad disease classification | Disease subtype, stage and severity | The Enrolment chapter uses narrower registry MeSH terms and explicit cancer stages. Unspecified classifications remain visible. Independent clinical review is pending. | Registry classification available |
 | Patient need | WHO DALYs | Incidence, prevalence and protocol-eligible population | WHO and disease-specific surveillance, licensed burden estimates where appropriate, and a protocol-specific eligibility funnel. Eligible population is not prevalence. | Public data partly available |
 | Representation | Country-level equity | Within-country and demographic representation | Geocoded participant aggregates linked to comparable population benchmarks, with privacy controls and small-cell suppression. | External participant data required |
-| Economics | Estimated site costs and price-level scaling | Protocol- and country-specific actual costs | The Resource plan shows public contract evidence for CELIA. Reconciled invoices or finance records are needed for actual spend. | Public contract evidence pilot |
+| Economics | Budget-constrained simulation using entered costs | Protocol- and country-specific actual costs | The approved allocation uses reviewed costs and feasibility when available. Reconciled invoices or finance records are needed for actual spend. | Public contract evidence pilot |
 
 Until a validation gate is met, a new field is labelled **contextual** or **experimental** and cannot influence prioritisation. This prevents missing participant, capacity or cost data from being back-filled using weaker country or registry proxies.
 
-### Trial evidence
+### Test a decision
 
-The **Trial evidence** tab uses the same disease and years as the rest of the dashboard. It shows study status, sponsor-reported stop reasons, reconciled country and site counts, and reported participant demographics across the 33 disease cohorts. Demographic charts pool trials with the same reported categories and show the number of contributing trials and participants. A study's Participant Flow description, when available, adds recruitment dates or context.
+The **Test a decision** tab uses the selected disease and evidence years. Compare recruitment strategies, view the causal pathway and inspect the estimate and confidence interval where randomised evidence applies. The Cochrane review informs telephone follow-up after unanswered postal invitations and multimedia access alongside printed information. The COPD view adds the practice-randomised estimate for the multimedia comparison. Activation timing, launching with more sites and travel support require comparable groups with outcomes measured at the same follow-up. **What past trials reported** shows aggregate evidence coverage, source-checked stop categories, reconciled country shares and comparable demographics for all 33 disease cohorts. [Cochrane recruitment review](https://www.cochrane.org/evidence/MR000013_what-improves-trial-recruitment) · [COPD study](https://pubmed.ncbi.nlm.nih.gov/31340853/)
 
 Source-reviewed trial targets and site counts come from the [recruitment evidence audit](docs/trial-recruitment-evidence-audit-2026-12-12.md). The study inspector preserves discrepancies between the registry and published results. A site can be assessed against a deadline when a local target and a dated count are available. Whole-trial totals do not supply missing site counts or milestones.
 
@@ -216,17 +216,17 @@ These scenarios are planning aids. A real site strategy would also need evidence
 
 Select a disease and historical years, then enter the enrolment target, months available for recruitment, participants per site per month, site budget, start-up cost per site and cost per participant. The dashboard opens here and remembers edited assumptions separately for each disease in the browser session.
 
-The plan shows the number of participants and sites supported by the budget, country allocations, unfilled enrolment slots and estimated direct site spend. The country shortlist uses unique named ClinicalTrials.gov facilities for the disease and years selected, with historical study activity and WHO burden informing geographic priorities.
+The plan shows participants and sites supported by the budget, country allocations, unfilled enrolment slots and estimated direct site spend. WHO disease burden and historical study placements determine geographic priorities. Reconciled enrolment supplies context about prior representation. Country summaries show source coverage alongside the allocation.
 
-Disease burden helps prioritise where to investigate. Confirm eligible populations, recruitment rates, facility availability, local approvals and finance quotes using feasibility evidence. The illustrative scenario applies common rates and costs across countries, assumes sites recruit throughout the entered window and reserves central trial costs separately.
+Disease burden helps prioritise where to investigate. The site screen uses unique named facilities from the selected disease and years, then checks site and study status across the available snapshot. An optional registry ID excludes candidate sites already listed for the same ongoing protocol. The default excludes sites with site-level reports of competing recruitment. Sites with unresolved local status are shown separately. Atlas uses newer study status where snapshot dates support the join. Facility information retains its own snapshot date. Confirm eligibility overlap, local availability, recruitment rates, approvals and quotes through feasibility work.
 
-The sensitivity chart recalculates affordable enrolment when the recruitment rate and costs range from 75% to 125% of the entered values.
+The recruitment fan chart compares 4,000 simulations per scenario using the proposed site count. The reference opens sites across months 1–3. One comparison opens every site in month 1. The stress scenario delays opening by two additional months, reduces the recruitment rate by 25% and raises site costs by 25%. A Poisson–Gamma model allows for different site rates and random monthly enrolment. A shared lognormal cost shock and budget cap account for affordability. Outputs include the median, middle 80% and chance of meeting the target by the deadline. The variability and costs are scenario assumptions. Cost estimates cover site costs, with central costs budgeted separately. [Poisson–Gamma recruitment modelling](https://academic.oup.com/biostatistics/article/23/2/485/5911853)
 
 ### Administrative planning evidence
 
 ### Allocation using approved protocol inputs
 
-An authorised deployment operator can set `ATLAS_APPROVED_PLAN_INPUTS` to the path of a local YAML summary with a top-level `plans` list. Use an access-controlled deployment for non-public planning summaries. Cost and feasibility references belong in the summary. Store underlying contracts and invoices in the systems that control access to them.
+An authorised deployment operator can set `ATLAS_APPROVED_PLAN_INPUTS` to the path of a local YAML summary with a top-level `plans` list. **Plan a trial** shows a computed allocation if there is a single approved plan for the selected disease or an exact protocol match. Use an access-controlled deployment for non-public planning summaries. Cost and feasibility references belong in the summary. Store underlying contracts and invoices in the systems that control access to them.
 
 | Field | Required information |
 | --- | --- |
@@ -238,19 +238,19 @@ An authorised deployment operator can set `ATLAS_APPROVED_PLAN_INPUTS` to the pa
 | `candidates` | One reviewed site package per country, with `country`, `site`, `planned_participants`, and `confirmed_capacity` measured in participants for the same protocol and window |
 | Candidate costs and evidence | `central_usd`, `upper_usd`, `finance_reference`, `feasibility_reference`, `valid_from`, and `valid_through`. Include the applicable local fees, conversions and dated source material in the reviewed references. |
 
-A candidate needs cost and feasibility evidence valid through the allocation window, capacity for its planned patients, and burden coverage in the selected Atlas baseline. One selected country adds one placement for the protocol. The planner maximises alignment to the current registry-based baseline using the **sum of upper costs** and the protocol's remaining enrolment slots as constraints. Country charts compare central and upper costs, and planned enrolment with confirmed capacity. The application checks structure, scope, dates, capacity and budget. The operator remains responsible for checking the source references and approving the input summaries.
+A candidate needs cost and feasibility evidence valid through the allocation window, capacity for its planned patients, and burden coverage in the selected Atlas baseline. One selected country adds one placement for the protocol. The planner maximises alignment to the current registry-based baseline using the **sum of upper costs** and the protocol's remaining enrolment slots as constraints. The output summarises the allocation by country with central costs, upper costs and planned participants. The application checks structure, scope, dates, capacity and budget. The operator remains responsible for checking the source references and approving the input summaries.
 
 The repository ships without approved planning inputs. Public payment disclosures, original site contracts and country price indices cannot serve as approved cost or capacity inputs automatically.
 
 ### Protocol cost evidence
 
-In **Data & sources → Published study costs and payments**, select Alzheimer's disease and the CELIA protocol to inspect the first source-checked cost records. The panel keeps published rates, declared agreement values, reported payments, published benchmarks and redactions distinct. Original currency, pricing unit, publication date and source are recorded in `config/protocol_cost_evidence.yaml`. Publication dates identify the evidence. They do not rebase historical prices.
+The Alzheimer's disease cost pilot uses source-checked records for the CELIA protocol. The processing layer keeps published rates, declared agreement values, reported payments, published benchmarks and redactions distinct. Original currency, pricing unit, publication date and source are recorded in `config/protocol_cost_evidence.yaml`. Publication dates identify the evidence. They do not rebase historical prices.
 
 - The Motol contract publishes **CZK 124,481 per participant** for scheduled main-study visits, including 20% overhead. At this original rate, 10 participants would cost **CZK 1,244,810 for those visits**. Start-up is redacted and the rate under the amendment is unverified. The displayed scenario is limited to this budget line. [Motol budget schedule](https://smlouvy.gov.cz/smlouva/soubor/31895831/KHL-076-2022.pdf#page=40)
 - The register lists agreement values for Motol and Hradec Králové. A register value can cover a different number of participants and a different scope. An amendment and the original agreement may report the same value. Agreement values are never added to a participant-rate scenario or used to estimate a participant rate. [Motol amendment](https://smlouvy.gov.cz/smlouva/30251848?backlink=wzhc2) · [Hradec Králové amendment](https://smlouvy.gov.cz/smlouva/30740084?backlink=9jpdf)
 - A new site's rate can be estimated only from comparable contracts for the same protocol and country. Comparable rates use the same schedule, cost item, unit, currency, tax and overhead treatment, and price year. The model fits a median on the log scale using older sites, calibrates an 80% prediction range on intermediate sites, and checks it against newer sites. The pilot requires at least five distinct sites in each date group, at least 80% coverage on the held-out sites, and median absolute percentage error of at most 20%. CELIA currently has too little comparable evidence for this estimate. Adding evidence for a new country would let that country be evaluated using its own rates.
 
-This evidence panel is independent of the resource allocation calculation. To calculate a complete operational budget, use a current protocol activity schedule, prices for each required item, and verified coverage of both site costs and central costs.
+The public cost pilot does not provide admissible cost inputs for the allocator. A complete operational budget requires a current protocol activity schedule, prices for each required item, and verified coverage of both site costs and central costs.
 
 The payment layer checks the U.S.-listed interventional cohort for every Atlas disease. It links reported cash or equivalent research payments in CMS Open Payments by exact NCT identifier. It excludes disputed records, preclinical research, non-U.S. recipients and unusable IDs or amounts. Each payment ID is counted once per annual source. The published snapshot keeps only trial-level counts and sums by **payment program year**. U.S. recipient location does not establish where the work was done, and these disclosures cover only the reported payments. A study can be linked to several diseases, so disease counts should not be added to make a portfolio total. [CMS research payments](https://openpaymentsdata.cms.gov/datasets)
 
@@ -287,7 +287,7 @@ py -m pip install -r requirements.txt
 py app.py
 ```
 
-On macOS or Linux, use `python3` in place of `py`. Open `http://127.0.0.1:8050` in a browser and select **Trial evidence**.
+On macOS or Linux, use `python3` in place of `py`. Open `http://127.0.0.1:8050` and select a disease. Use **Plan a trial** for a country allocation, **Test a decision** for causal questions, and **Explore data** for forecasts, country analyses and methods.
 
 After changing application code, stop the local dashboard, start it again with
 `py app.py`, and reload the browser tab. The data refresh updates the snapshots

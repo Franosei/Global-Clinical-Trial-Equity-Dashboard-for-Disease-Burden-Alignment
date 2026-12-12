@@ -9,6 +9,7 @@ trials:
     published: 313
     stage: Randomised
     stop: Slow enrolment
+    stop_category: Recruitment difficulty
     recruiting_from: 2014-05-30
     recruiting_until: 2016-12-20
     site_note: Participants came from 53 stroke networks. Individual site quotas were not available in the reviewed results.
@@ -21,6 +22,7 @@ trials:
     published: 182
     stage: Randomised
     stop: Stopped early for efficacy
+    stop_category: Early efficacy
     design: https://cdn.clinicaltrials.gov/large-docs/15/NCT02586415/Prot_001.pdf
     results: https://www.nejm.org/doi/full/10.1056/NEJMoa1713973
   NCT00359424:
@@ -30,6 +32,7 @@ trials:
     published: 656
     stage: Randomised
     stop: Stopped early for futility
+    stop_category: Futility
     site_note: The paper reports 58 centres across four geographic groupings.
     design: https://www.nejm.org/doi/full/10.1056/NEJMoa1214300
     results: https://www.nejm.org/doi/full/10.1056/NEJMoa1214300
@@ -40,6 +43,7 @@ trials:
     published: 316
     stage: Randomised
     stop: Stopped early for efficacy
+    stop_category: Early efficacy
     site_note: The paper gives 22 centres across five countries. One randomised participant was excluded from analysis.
     design: https://onlinelibrary.wiley.com/doi/full/10.1111/ijs.12424
     results: https://www.nejm.org/doi/full/10.1056/NEJMoa1414905
@@ -50,6 +54,7 @@ trials:
     published: 503
     stage: Randomised
     stop: Funding ceased. The project report also documents earlier recruitment difficulty and changes in standard care.
+    stop_category: Funding cut
     country_counts: {NLD: 7, ESP: 45, GBR: 35, AUT: 1, BEL: 47, DNK: 144, FRA: 62, DEU: 162}
     country_source: https://www.clinicaltrialsregister.eu/ctr-search/trial/2011-005906-32/results
     design: https://cordis.europa.eu/project/id/278276/reporting
@@ -61,6 +66,7 @@ trials:
     published: 1151
     stage: Randomised
     stop: Recruitment closed early for futility
+    stop_category: Futility
     site_note: Of 70 participating US sites, 63 enrolled at least one participant and seven enrolled zero.
     design: https://pubmed.ncbi.nlm.nih.gov/23506245/
     results: https://pmc.ncbi.nlm.nih.gov/articles/PMC6652154/
@@ -71,6 +77,7 @@ trials:
     published: 352
     stage: Randomised
     stop: Stopped early for efficacy
+    stop_category: Early efficacy
     design: https://pubmed.ncbi.nlm.nih.gov/34282987/
     results: https://www.nejm.org/doi/full/10.1056/NEJMoa2214403
   NCT03740971:
