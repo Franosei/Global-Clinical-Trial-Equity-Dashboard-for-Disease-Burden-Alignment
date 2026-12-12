@@ -1,0 +1,34 @@
+cause_code,cause_name,sampled,reviewed,uncertain,unreviewed,weighted_tp,weighted_fp,weighted_fn,weighted_tn,precision,recall,precision_lower,precision_upper,recall_lower,recall_upper,signed,second_reviewed,cohen_kappa,interpretability,near_matches_reviewed
+HIV,HIV/AIDS,4,4,0,0,2.0,2.0,8.0,8.0,0.5,0.2,0.0,1.0,0.0,1.0,False,0,,unverified,2
+TB,Tuberculosis,0,0,0,0,0.0,0.0,0.0,0.0,,,,,,,False,0,,unverified,0
+MALARIA,Malaria,0,0,0,0,0.0,0.0,0.0,0.0,,,,,,,False,0,,unverified,0
+LRI,Lower respiratory infections,0,0,0,0,0.0,0.0,0.0,0.0,,,,,,,False,0,,unverified,0
+DIARR,Diarrhoeal diseases,0,0,0,0,0.0,0.0,0.0,0.0,,,,,,,False,0,,unverified,0
+HEPATITIS,Viral hepatitis,0,0,0,0,0.0,0.0,0.0,0.0,,,,,,,False,0,,unverified,0
+MENING,Meningitis,0,0,0,0,0.0,0.0,0.0,0.0,,,,,,,False,0,,unverified,0
+MEASLES,Measles,0,0,0,0,0.0,0.0,0.0,0.0,,,,,,,False,0,,unverified,0
+NTD,Neglected tropical diseases,0,0,0,0,0.0,0.0,0.0,0.0,,,,,,,False,0,,unverified,0
+MATERNAL,Maternal conditions,0,0,0,0,0.0,0.0,0.0,0.0,,,,,,,False,0,,unverified,0
+NEON,Neonatal conditions,0,0,0,0,0.0,0.0,0.0,0.0,,,,,,,False,0,,unverified,0
+LUNG_CA,"Trachea, bronchus and lung cancers",0,0,0,0,0.0,0.0,0.0,0.0,,,,,,,False,0,,unverified,0
+BREAST_CA,Breast cancer,0,0,0,0,0.0,0.0,0.0,0.0,,,,,,,False,0,,unverified,0
+CERVIX_CA,Cervical cancer,0,0,0,0,0.0,0.0,0.0,0.0,,,,,,,False,0,,unverified,0
+COLORECTAL_CA,Colorectal cancer,0,0,0,0,0.0,0.0,0.0,0.0,,,,,,,False,0,,unverified,0
+LIVER_CA,Liver cancer,0,0,0,0,0.0,0.0,0.0,0.0,,,,,,,False,0,,unverified,0
+STOMACH_CA,Stomach cancer,0,0,0,0,0.0,0.0,0.0,0.0,,,,,,,False,0,,unverified,0
+PROSTATE_CA,Prostate cancer,0,0,0,0,0.0,0.0,0.0,0.0,,,,,,,False,0,,unverified,0
+IHD,Ischaemic heart disease,0,0,0,0,0.0,0.0,0.0,0.0,,,,,,,False,0,,unverified,0
+STROKE,Stroke,0,0,0,0,0.0,0.0,0.0,0.0,,,,,,,False,0,,unverified,0
+HHD,Hypertensive heart disease,0,0,0,0,0.0,0.0,0.0,0.0,,,,,,,False,0,,unverified,0
+DIAB,Diabetes mellitus,0,0,0,0,0.0,0.0,0.0,0.0,,,,,,,False,0,,unverified,0
+KIDNEY,Kidney diseases,0,0,0,0,0.0,0.0,0.0,0.0,,,,,,,False,0,,unverified,0
+COPD,Chronic obstructive pulmonary disease,0,0,0,0,0.0,0.0,0.0,0.0,,,,,,,False,0,,unverified,0
+ASTHMA,Asthma,0,0,0,0,0.0,0.0,0.0,0.0,,,,,,,False,0,,unverified,0
+DEPRESSION,Depressive disorders,0,0,0,0,0.0,0.0,0.0,0.0,,,,,,,False,0,,unverified,0
+ANXIETY,Anxiety disorders,0,0,0,0,0.0,0.0,0.0,0.0,,,,,,,False,0,,unverified,0
+ALZH,Alzheimer's disease and dementias,0,0,0,0,0.0,0.0,0.0,0.0,,,,,,,False,0,,unverified,0
+CIRRHOSIS,Cirrhosis of the liver,0,0,0,0,0.0,0.0,0.0,0.0,,,,,,,False,0,,unverified,0
+RTI,Road traffic injuries,0,0,0,0,0.0,0.0,0.0,0.0,,,,,,,False,0,,unverified,0
+SELF_HARM,Self-harm,0,0,0,0,0.0,0.0,0.0,0.0,,,,,,,False,0,,unverified,0
+SICKLE,Sickle cell disease,0,0,0,0,0.0,0.0,0.0,0.0,,,,,,,False,0,,unverified,0
+CONGENITAL,Congenital anomalies,0,0,0,0,0.0,0.0,0.0,0.0,,,,,,,False,0,,unverified,0

@@ -16,6 +16,7 @@ import numpy as np
 import pandas as pd
 import yaml
 
+from .causal_design import causal_designs
 from .global_health_sources import DISEASE_PATTERNS, GHE_CAUSES
 from .disease_validation import rules_sha256
 
@@ -232,6 +233,17 @@ def validate_snapshots() -> ValidationReport:
     add("Candidate-site feasibility", False,
         "Registry location history is an activity proxy, not evidence of activation, enrolment or spare capacity",
         warning=True)
+
+    causal = causal_designs()
+    expected_questions = {"reminder", "multimedia", "trial", "site", "representation"}
+    causal_ok = set(causal) == expected_questions and all(
+        set(design.exact_match) <= set(design.confounders)
+        and not (set(design.post_exposure) & set(design.confounders))
+        and design.outcome_cutoff_column not in design.confounders
+        for design in causal.values()
+    )
+    add("Causal identification contract", causal_ok,
+        "Five decisions define two exposure groups, time zero, pre-exposure confounders and an outcome cutoff")
 
     return ValidationReport(pd.DataFrame(rows))
 

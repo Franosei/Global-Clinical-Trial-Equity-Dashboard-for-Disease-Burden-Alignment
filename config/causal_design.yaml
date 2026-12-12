@@ -1,0 +1,64 @@
+reminder:
+  assignment: randomised
+  unit: Invited person with an unanswered postal invitation
+  exposure_values: [telephone_reminder, usual_follow_up]
+  comparison: Telephone reminder offered versus usual follow-up within the same source trial.
+  time_zero: Date the unanswered invitation becomes eligible for the assigned follow-up strategy.
+  outcome: Enrolled by the source trial's prespecified recruitment cutoff.
+  outcome_cutoff_column: prespecified_outcome_cutoff
+  confounders: [source_trial, invitation_method, eligibility_rule, baseline_recruitment_rate]
+  exact_match: [source_trial]
+  post_exposure: [answered_after_assignment, reminder_completed, later_contact_attempts]
+  minimum_per_group: 1
+
+multimedia:
+  assignment: randomised
+  unit: Person invited to participate
+  exposure_values: [print_plus_multimedia, print_only]
+  comparison: Multimedia access offered with printed information versus printed information alone within the same source trial.
+  time_zero: Date the trial invitation is sent.
+  outcome: Enrolled by the source trial's prespecified recruitment cutoff.
+  outcome_cutoff_column: prespecified_outcome_cutoff
+  confounders: [source_trial, invitation_method, eligibility_rule, baseline_recruitment_rate, access_to_multimedia]
+  exact_match: [source_trial]
+  post_exposure: [multimedia_opened, time_spent_viewing, later_contact_attempts]
+  minimum_per_group: 1
+
+trial:
+  assignment: observational
+  unit: Interventional trial
+  exposure_values: [full_initial_site_launch, staged_initial_site_launch]
+  comparison: At least 90% versus less than 90% of the protocol-planned initial facilities listed at recruitment opening, within the same prespecified design stratum.
+  time_zero: Original recruitment opening date, using only facilities documented by that date.
+  outcome: Original enrolment target attained by the original recruitment deadline.
+  outcome_cutoff_column: original_recruitment_deadline
+  confounders: [disease, phase, intervention_type, sponsor_class, planned_enrolment_band, planned_initial_facility_band, recruitment_window_days, geographic_scope, eligibility_breadth, anticipated_recruitment_rate, start_year_band]
+  exact_match: [disease, phase, intervention_type, sponsor_class, planned_enrolment_band, planned_initial_facility_band, recruitment_window_days, geographic_scope, start_year_band]
+  post_exposure: [sites_added_later, eligibility_amendments, deadline_extensions, revised_enrolment_target, interim_accrual]
+  minimum_per_group: 20
+
+site:
+  assignment: observational
+  unit: Authorised trial facility
+  exposure_values: [open_within_30_days, open_days_31_to_60]
+  comparison: Facilities scheduled to open within 30 days versus days 31–60 after authorisation, within the same protocol and comparable site stratum.
+  time_zero: Facility authorisation date, before either opening strategy begins.
+  outcome: Local quota attained at the protocol's common site follow-up date.
+  outcome_cutoff_column: common_site_followup_date
+  confounders: [source_trial, country, site_type, planned_site_quota_band, eligible_patient_pool_band, staffing_readiness, approval_state, competing_trial_load]
+  exact_match: [source_trial, country, site_type, planned_site_quota_band]
+  post_exposure: [actual_opening_date, later_staffing_changes, quota_revisions, early_accrual]
+  minimum_per_group: 20
+
+representation:
+  assignment: observational
+  unit: Eligible person invited to participate
+  exposure_values: [travel_support_offered, usual_arrangements]
+  comparison: Travel support offered with the initial invitation versus usual arrangements within the same recruitment pathway.
+  time_zero: Date the eligible person is first invited.
+  outcome: Enrolled by the protocol's common invitation follow-up cutoff.
+  outcome_cutoff_column: invitation_followup_cutoff
+  confounders: [source_trial, site_id, eligibility_rule, distance_band, transport_access, demographic_group, clinical_severity, invitation_method]
+  exact_match: [source_trial, site_id, eligibility_rule, invitation_method]
+  post_exposure: [support_used, later_support_offer, number_of_contacts, post_invitation_transport_change]
+  minimum_per_group: 20

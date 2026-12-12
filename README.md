@@ -116,7 +116,13 @@ The **Test a decision** tab uses the selected disease and evidence years. Compar
 
 Source-reviewed trial targets and site counts come from the [recruitment evidence audit](docs/trial-recruitment-evidence-audit-2026-12-12.md). The study inspector preserves discrepancies between the registry and published results. A site can be assessed against a deadline when a local target and a dated count are available. Whole-trial totals do not supply missing site counts or milestones.
 
+Sponsor-provided stop statements are exported with `py -m py.stop_adjudication`. Explicit recruitment failures, other stated causes, mixed causes and indeterminate text remain separate; automated labels that require review are never treated as adjudicated modelling outcomes. The export retains the verbatim statement and rule version. Its review queue has one NCT ID and exact source statement per row for a single reviewer.
+
+Original enrolment targets, initial facility counts and protocol changes require versioned registry records; the current-record API cannot reconstruct them. Given authorised versioned `core` and `locations` Parquet tables, run `py -m py.trial_history --core <core.parquet> --locations <locations.parquet> --source-name <pinned-release>`. The recovery uses the earliest publicly posted version, accepts an original target only when that version labels enrolment as estimated, counts all initial location entries, and emits dated field-level changes plus an audit report.
+
 The causal diagrams specify questions about initial site commitments, activation, and travel assistance. They distinguish pre-decision confounders from subsequent recruitment and operational changes. Available records lack verified strategy assignments and comparable outcomes at aligned cut-offs, so the dashboard presents the causal design and evidence gaps. [Target trial emulation](https://www.bmj.com/content/378/bmj-2022-071108)
+
+The enforceable specifications are in `config/causal_design.yaml`. `py.causal_design.comparable_cohort` requires both exposure strategies inside the same prespecified exact-match strata, complete pre-exposure confounders and outcomes measured at the declared cutoff. It reports exclusions and balance and withholds causal estimation when either group is too small or residual imbalance exceeds 0.10. Variables that occur after the decision are explicitly barred from confounder adjustment.
 
 The repository includes `data/validation/trial_evidence.json.gz` and the matching enrolment snapshots. To refresh the evidence, bring all existing enrolment cohorts to the same ClinicalTrials.gov version, then run `py -m py.trial_evidence`. The dashboard uses stop reasons and demographics only when their registry version matches the enrolment cohort.
 

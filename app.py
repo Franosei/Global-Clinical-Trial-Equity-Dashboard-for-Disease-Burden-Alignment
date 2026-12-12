@@ -31,6 +31,7 @@ from py.analytics import (
 )
 from py.activation_risk import benchmark_opening_groups, screen_sites, simulate_recruitment
 from py.approved_allocation import allocate_protocol, read_approved_plans, usd_cents
+from py.causal_design import causal_designs
 from py.ctgov import MATCHER_VERSION, facility_key
 from py.enrolment import read_snapshot as read_enrolment, snapshot_path as enrolment_path
 from py.enrolment_model import analyse as analyse_enrolment
@@ -2087,6 +2088,7 @@ def render_causal_question(tab, question_key, cause=None):
     if tab != "trial-evidence":
         return no_update, no_update, no_update
     q = CAUSAL_QUESTIONS.get(question_key, CAUSAL_QUESTIONS["trial"])
+    causal = causal_designs().get(question_key, causal_designs()["trial"])
     published = _published_causal_evidence(question_key, cause)
     design = ("Assignment determines which strategy is offered." if published else
               f"{q['before']} can influence both {q['exposure'].lower()} and {q['outcome'].lower()}.")
@@ -2117,9 +2119,16 @@ def render_causal_question(tab, question_key, cause=None):
                               className="decision-verdict", role="status"))
     requirements = [
         html.Dl([
-            html.Div([html.Dt("Start follow-up"), html.Dd(q["start"])]),
+            html.Div([html.Dt("Comparison groups"), html.Dd(causal.comparison)]),
+            html.Div([html.Dt("Start follow-up"), html.Dd(causal.time_zero)]),
+            html.Div([html.Dt("Outcome period"), html.Dd(causal.outcome)]),
             html.Div([html.Dt("Measure the effect"), html.Dd(q["measure"])]),
         ], className="decision-protocol"),
+        html.P([html.Strong("Adjust only for pre-decision factors: "),
+                ", ".join(item.replace("_", " ") for item in causal.confounders) + "."]),
+        html.P([html.Strong("Do not adjust for responses after the decision: "),
+                ", ".join(item.replace("_", " ") for item in causal.post_exposure) + "."],
+               className="workflow-hint"),
         html.Ul([html.Li(requirement) for requirement in q["need"]]),
         html.P(q["timing"], className="workflow-hint"),
         html.A("Target trial design and assumptions", href="https://www.bmj.com/content/378/bmj-2022-071108"),
