@@ -111,6 +111,16 @@ The dashboard separates the reproducible public-data screening layer from eviden
 
 Until a validation gate is met, a new field is labelled **contextual** or **experimental** and cannot influence prioritisation. This prevents missing participant, capacity or cost data from being back-filled using weaker country or registry proxies.
 
+### Trial evidence
+
+The **Trial evidence** tab uses the same disease and years as the rest of the dashboard. It shows study status, sponsor-reported stop reasons, reconciled country and site counts, and reported participant demographics across the 33 disease cohorts. Demographic charts pool trials with the same reported categories and show the number of contributing trials and participants. A study's Participant Flow description, when available, adds recruitment dates or context.
+
+Source-reviewed trial targets and site counts come from the [recruitment evidence audit](docs/trial-recruitment-evidence-audit-2026-12-12.md). The study inspector preserves discrepancies between the registry and published results. A site can be assessed against a deadline when a local target and a dated count are available. Whole-trial totals do not supply missing site counts or milestones.
+
+The causal diagrams specify questions about initial site commitments, activation, and travel assistance. They distinguish pre-decision confounders from subsequent recruitment and operational changes. Available records lack verified strategy assignments and comparable outcomes at aligned cut-offs, so the dashboard presents the causal design and evidence gaps. [Target trial emulation](https://www.bmj.com/content/378/bmj-2022-071108)
+
+The repository includes `data/validation/trial_evidence.json.gz` and the matching enrolment snapshots. To refresh the evidence, bring all existing enrolment cohorts to the same ClinicalTrials.gov version, then run `py -m py.trial_evidence`. The dashboard uses stop reasons and demographics only when their registry version matches the enrolment cohort.
+
 ### Country enrolment and clinical classification
 
 The **Enrolment** chapter uses the dashboard's disease and study-year selection. It shows public country counts, estimates where validation supports them, and the number of listed trials with unresolved country counts. Its country sums cover the available study records. A blank means we have no count of that type for the selection. The study lookup shows the source record and whether the country count was reported or estimated.
@@ -268,14 +278,16 @@ py -m py.live --status
 
 ## Installation and local use
 
-Python 3.11 or later is recommended.
+Clone the repository and use Python 3.11 or later. The checked-in snapshots are ready to use, including the Trial evidence data for all 33 diseases.
 
 ```powershell
+git clone https://github.com/Franosei/Global-Clinical-Trial-Equity-Dashboard-for-Disease-Burden-Alignment.git
+cd Global-Clinical-Trial-Equity-Dashboard-for-Disease-Burden-Alignment
 py -m pip install -r requirements.txt
 py app.py
 ```
 
-Open `http://127.0.0.1:8050` in a browser.
+On macOS or Linux, use `python3` in place of `py`. Open `http://127.0.0.1:8050` in a browser and select **Trial evidence**.
 
 After changing application code, stop the local dashboard, start it again with
 `py app.py`, and reload the browser tab. The data refresh updates the snapshots

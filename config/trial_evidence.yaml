@@ -1,0 +1,107 @@
+# Reviewed sources from docs/trial-recruitment-evidence-audit-2026-12-12.md.
+# Targets describe the published design. A maximum under an adaptive design
+# does not by itself define recruitment success or failure.
+trials:
+  NCT02072226:
+    title: PRISMS
+    target: 948
+    target_basis: Design maximum
+    published: 313
+    stage: Randomised
+    stop: Slow enrolment
+    recruiting_from: 2014-05-30
+    recruiting_until: 2016-12-20
+    site_note: Participants came from 53 stroke networks. Individual site quotas were not available in the reviewed results.
+    design: https://pubmed.ncbi.nlm.nih.gov/29570044/
+    results: https://pubmed.ncbi.nlm.nih.gov/29998337/
+  NCT02586415:
+    title: DEFUSE 3
+    target: 476
+    target_basis: Adaptive design maximum
+    published: 182
+    stage: Randomised
+    stop: Stopped early for efficacy
+    design: https://cdn.clinicaltrials.gov/large-docs/15/NCT02586415/Prot_001.pdf
+    results: https://www.nejm.org/doi/full/10.1056/NEJMoa1713973
+  NCT00359424:
+    title: IMS III
+    target: 900
+    target_basis: Design maximum
+    published: 656
+    stage: Randomised
+    stop: Stopped early for futility
+    site_note: The paper reports 58 centres across four geographic groupings.
+    design: https://www.nejm.org/doi/full/10.1056/NEJMoa1214300
+    results: https://www.nejm.org/doi/full/10.1056/NEJMoa1214300
+  NCT01778335:
+    title: ESCAPE
+    target: 500
+    target_basis: Design maximum
+    published: 316
+    stage: Randomised
+    stop: Stopped early for efficacy
+    site_note: The paper gives 22 centres across five countries. One randomised participant was excluded from analysis.
+    design: https://onlinelibrary.wiley.com/doi/full/10.1111/ijs.12424
+    results: https://www.nejm.org/doi/full/10.1056/NEJMoa1414905
+  NCT01525290:
+    title: WAKE-UP
+    target: 800
+    target_basis: Original documented target
+    published: 503
+    stage: Randomised
+    stop: Funding ceased. The project report also documents earlier recruitment difficulty and changes in standard care.
+    country_counts: {NLD: 7, ESP: 45, GBR: 35, AUT: 1, BEL: 47, DNK: 144, FRA: 62, DEU: 162}
+    country_source: https://www.clinicaltrialsregister.eu/ctr-search/trial/2011-005906-32/results
+    design: https://cordis.europa.eu/project/id/278276/reporting
+    results: https://www.nejm.org/doi/full/10.1056/NEJMoa1804355
+  NCT01369069:
+    title: SHINE
+    target: 1400
+    target_basis: Design maximum
+    published: 1151
+    stage: Randomised
+    stop: Recruitment closed early for futility
+    site_note: Of 70 participating US sites, 63 enrolled at least one participant and seven enrolled zero.
+    design: https://pubmed.ncbi.nlm.nih.gov/23506245/
+    results: https://pmc.ncbi.nlm.nih.gov/articles/PMC6652154/
+  NCT03876457:
+    title: SELECT2
+    target: 560
+    target_basis: Adaptive design maximum
+    published: 352
+    stage: Randomised
+    stop: Stopped early for efficacy
+    design: https://pubmed.ncbi.nlm.nih.gov/34282987/
+    results: https://www.nejm.org/doi/full/10.1056/NEJMoa2214403
+  NCT03740971:
+    title: RICAMIS
+    target: 1800
+    target_basis: Documented design target
+    published: 1893
+    stage: Randomised
+    stop: The published randomised cohort reached the documented design target.
+    site_note: The reported counts from 55 sites sum to 1,999 assessed for eligibility. The published randomised population was 1,893.
+    design: https://pubmed.ncbi.nlm.nih.gov/31581929/
+    results: https://pubmed.ncbi.nlm.nih.gov/35972485/
+sites:
+  NCT00609115:
+    Site 1: 15
+    Site 2: 1
+    Site 3: 19
+    Site 4: 1
+    Site 5: 8
+    Site 6: 39
+  NCT01340300: {Dana-Farber Cancer Institute: 99, Duke: 19, Yale: 21}
+  NCT01462097: {Tufts: 43, University of Maryland: 56}
+  NCT01928329:
+    Yale University: 30
+    University of Michigan: 10
+    University of Miami: 3
+    "University of Colorado, Denver": 13
+    University of Chicago: 6
+    University of California San Francisco: 8
+    SUNY Upstate Medical University: 4
+    Joslin Diabetes Center: 5
+  NCT02326363: {"Charleston SC VA": 120, "Birmingham AL VA": 84}
+  NCT03314688: {Yale: 122, Dana-Farber Cancer Institute: 51}
+  NCT03512249: {A1: 108, A2: 139, A3: 229, A4: 91, A5: 198, A6: 66}

@@ -46,6 +46,10 @@ from py.protocol_costs import (
     load_protocol_costs,
     scheduled_visit_scenario,
 )
+from py.trial_evidence import (
+    DIMENSIONS, STOPPED, comparable_demographics, evidence_snapshot, reconciled_review_sites, reviewed_evidence,
+    site_attainment,
+)
 from py.trial_planning import TrialAssumptions, allocate_trial, listed_site_counts
 
 
@@ -818,6 +822,85 @@ def enrolment_tab_content() -> list:
     ]
 
 
+CAUSAL_QUESTIONS = {
+    "trial": {
+        "label": "Initial site count → trial enrolment",
+        "exposure": "Initial site plan",
+        "mediator": "Early recruitment",
+        "later": "Later site additions",
+        "outcome": "Trial target by deadline",
+        "time_zero": "Compare pre-specified site-count strategies at the point the initial plan is set.",
+        "confounders": "Initial target, protocol burden, disease subtype, phase, sponsor resources and local patient access.",
+        "gap": "Dated initial site commitments, original recruitment deadlines and comparable outcomes are required.",
+    },
+    "site": {
+        "label": "Early activation → site enrolment",
+        "exposure": "Early activation strategy",
+        "mediator": "Time open to recruit",
+        "later": "Later recruitment support",
+        "outcome": "Site target by deadline",
+        "time_zero": "Compare planned activation schedules from the same site authorisation date and follow-up horizon.",
+        "confounders": "Site staffing and funding, eligibility, competing studies, the site target and the eligible patient pool.",
+        "gap": "Site-level activation plans, local quotas and dated counts are required, including sites with zero enrolment.",
+    },
+    "representation": {
+        "label": "Travel support → participant representation",
+        "exposure": "Travel support offered",
+        "mediator": "Invitation uptake",
+        "later": "Later outreach changes",
+        "outcome": "Enrolment by group",
+        "time_zero": "Compare travel assistance with usual arrangements when eligible patients are invited.",
+        "confounders": "Travel distance, transport access, socioeconomic barriers, eligibility and local patient mix.",
+        "gap": "Dated offers, eligible invitee denominators and enrolment by demographic group are required.",
+    },
+}
+
+
+def trial_evidence_content() -> list:
+    return [
+        html.H3(id="trial-evidence-title", className="headline trial-plan-title"),
+        html.P(id="trial-evidence-summary", className="chapter-intro", role="status"),
+        html.Div(id="trial-evidence-coverage"),
+        html.Div([
+            figure_block(None, "Recruitment status", "Registry status for the selected disease and start years.",
+                         "trial-evidence-status"),
+            html.Div([
+                html.Div([
+                    html.Label("Demographic measure", htmlFor="trial-evidence-dimension"),
+                    dcc.Dropdown(id="trial-evidence-dimension", value="sex", clearable=False,
+                                 options=[{"label": label, "value": key} for key, label in DIMENSIONS.items()]),
+                ], className="instrument"),
+                figure_block(None, "Who participated", "Participant counts from compatible reported baseline categories.",
+                             "trial-evidence-demographics"),
+                html.P(id="trial-evidence-demographic-note", className="chapter-note"),
+            ]),
+        ], className="spread spread-1-1"),
+        html.Div([
+            figure_block(None, "Where participants enrolled", "Top countries by reconciled registry results.",
+                         "trial-evidence-geography"),
+            html.Section([
+                html.Div(html.H3("Study and site evidence"), className="fig-head"),
+                html.Label("Study", htmlFor="trial-evidence-study"),
+                dcc.Dropdown(id="trial-evidence-study", placeholder="Search by NCT ID", clearable=True),
+                dcc.Loading(html.Div(id="trial-evidence-detail", className="narrative"), type="dot", color=VERMILION),
+            ], className="aside"),
+        ], className="spread spread-1-1"),
+        html.Section([
+            html.Div(html.H3("Causal questions for this disease"), className="fig-head"),
+            html.Div([
+                html.Label("Planning decision", htmlFor="trial-evidence-question"),
+                dcc.Dropdown(id="trial-evidence-question", value="trial", clearable=False,
+                             options=[{"label": q["label"], "value": key} for key, q in CAUSAL_QUESTIONS.items()]),
+            ], className="instrument"),
+            html.Div([
+                figure_block(None, "Directed acyclic graph", "Arrows show assumptions about how decisions affect recruitment.",
+                             "trial-evidence-dag"),
+                html.Div(id="trial-evidence-causal", className="narrative"),
+            ], className="spread spread-2-1"),
+        ], className="table-block"),
+    ]
+
+
 @lru_cache(maxsize=3)
 def _enrolment_source(cause_code: str, _mtime: int, _taxonomy_mtime: int) -> dict:
     snapshot = read_enrolment(cause_code)
@@ -964,6 +1047,7 @@ app.layout = html.Div(
         ], className="control-bar"),
         dcc.Tabs(id="workspace-tabs", value="planner", className="chapters", parent_className="chapters-parent", mobile_breakpoint=0, children=[
             chapter("Plan a trial", "planner", trial_plan_content()),
+            chapter("Trial evidence", "trial-evidence", trial_evidence_content()),
             chapter("Overview", "overview", [
                 html.Section([
                     html.H1(id="headline", className="headline"),
@@ -1536,6 +1620,255 @@ def render_trial_plan(tab, cause_code, years, target, months, rate, budget, star
         note.append(html.P(f"Consider feasibility outreach in {gap_names}. These countries have an equity gap and no "
                            "named registry facility in the selected years."))
     return title, [ledger, charts, table_section, html.Div(note, className="chapter-note")]
+
+
+def _trial_evidence_scope(cause, years):
+    try:
+        stamp = enrolment_path(cause).stat().st_mtime_ns
+    except (FileNotFoundError, ValueError):
+        return [], {}, False
+    cohort = _enrolment_source(cause, stamp, taxonomy_stamp())
+    earlier, later = sorted(years)
+    records = [row for row in cohort["records"] if row["interventional"] and earlier <= row["year"] <= later]
+    evidence = evidence_snapshot()
+    aligned = cohort["source_timestamp"] == evidence["source_timestamp"]
+    return records, evidence["records"] if aligned else {}, aligned
+
+
+def _evidence_bars(counts, empty, unit):
+    figure = _base_figure()
+    if counts:
+        rows = sorted(counts.items(), key=lambda pair: pair[1])
+        figure.add_trace(go.Bar(
+            x=[count for _, count in rows], y=[label for label, _ in rows], orientation="h",
+            marker_color=PRUSSIAN, hovertemplate=f"%{{y}}<br>%{{x:,}} {unit}<extra></extra>",
+        ))
+    else:
+        figure.add_annotation(x=0.5, y=0.5, xref="paper", yref="paper", text=empty, showarrow=False)
+    style_figure(figure, max(255, 100 + 23 * len(counts))).update_xaxes(rangemode="tozero", title=unit.capitalize())
+    figure.update_yaxes(showgrid=False, automargin=True)
+    return figure
+
+
+@callback(
+    Output("trial-evidence-title", "children"), Output("trial-evidence-summary", "children"),
+    Output("trial-evidence-coverage", "children"), Output("trial-evidence-status", "figure"),
+    Output("trial-evidence-demographics", "figure"), Output("trial-evidence-demographic-note", "children"),
+    Output("trial-evidence-geography", "figure"),
+    Input("workspace-tabs", "value"), Input("cause", "value"), Input("years", "value"),
+    Input("trial-evidence-dimension", "value"), Input("snapshot-poll", "n_intervals"),
+)
+def render_trial_evidence(tab, cause, years, dimension, _ticks):
+    if tab != "trial-evidence":
+        return (no_update,) * 7
+    rows, evidence, aligned = _trial_evidence_scope(cause, years)
+    reviewed = reviewed_evidence()
+    names = _resources(_snapshot_token()).set_index("country_iso3")["country_name"]
+    statuses, country_counts, typed_evidence = Counter(), Counter(), []
+    actual = posted = country_trials = stop_text = sites = targets = 0
+    for row in rows:
+        nct_id = row["nct_id"]
+        record = evidence.get(nct_id, {})
+        statuses[row["status"] or "UNKNOWN"] += 1
+        actual += row["actual"] is not None
+        posted += bool(row["results_posted"])
+        country_trials += bool(row["observed"])
+        country_counts.update(row["observed"])
+        stop_text += row["status"] in STOPPED and bool(record.get("reason"))
+        sites += bool(reconciled_review_sites(reviewed, nct_id, row["actual"]))
+        targets += nct_id in reviewed["trials"]
+        if record:
+            typed_evidence.append(record)
+    stopped = sum(statuses[status] for status in STOPPED)
+    counts, pooled, measured = comparable_demographics(typed_evidence, dimension)
+    ledger = html.Section([
+        html.Div([
+            html.Div(label, className="ledger-label"),
+            html.Div(str(value), className="ledger-value"),
+            html.Div(detail, className="ledger-detail"),
+        ], className="ledger-item")
+        for label, value, detail in (
+            ("Actual enrolment", f"{actual:,}", f"of {len(rows):,} studies in scope"),
+            ("Stop reasons recorded", f"{stop_text:,}" if aligned else "Unavailable", f"{stopped:,} registered stops"),
+            ("Reported country counts", f"{country_trials:,}", f"of {posted:,} studies with posted results"),
+            ("Reviewed trial targets", f"{targets:,}", f"{sites:,} studies with reconciled site counts"),
+        )
+    ], className="ledger ledger-4")
+    summary = f"Interventional studies starting in {_years_label(*sorted(years))}."
+    if aligned:
+        data_version = evidence_snapshot()["source_timestamp"].split("T")[0]
+        summary += f" Registry evidence as of {data_version}."
+    else:
+        summary += " Stop reasons and demographics require an evidence snapshot matched to these registry records."
+    if dimension == "age":
+        age_summaries = sum(bool(record.get("age_summary")) for record in typed_evidence)
+        summary_age = f" {age_summaries:,} trials report a continuous age summary."
+    else:
+        summary_age = ""
+    detail = (f"{pooled:,} of {measured:,} trials reporting this measure share the categories shown. "
+              f"Their reported baseline populations total {sum(counts.values()):,} participants.{summary_age}"
+              if counts else f"Comparable category counts are unavailable in this selection.{summary_age}")
+    status_counts = {key.replace("_", " ").title(): value for key, value in statuses.items()}
+    mapped = {names.get(key, key): total for key, total in country_counts.most_common(12)}
+    return (DISEASE_PATTERNS[cause][0] + " trial evidence", summary, ledger,
+            _evidence_bars(status_counts, "No trials in this selection", "trials"),
+            _evidence_bars(counts, "No comparable counts", "participants"), detail,
+            _evidence_bars(mapped, "No reconciled country counts", "participants"))
+
+
+@callback(
+    Output("trial-evidence-study", "options"), Output("trial-evidence-study", "value"),
+    Input("workspace-tabs", "value"), Input("cause", "value"), Input("years", "value"),
+    Input("snapshot-poll", "n_intervals"), State("trial-evidence-study", "value"),
+)
+def select_evidence_study(tab, cause, years, _ticks, current):
+    if tab != "trial-evidence":
+        return no_update, no_update
+    cohort, evidence, _ = _trial_evidence_scope(cause, years)
+    review = reviewed_evidence()
+    candidates = []
+    for row in cohort:
+        key = row["nct_id"]
+        record = evidence.get(key, {})
+        priority = (3 if key in review["trials"] else 2 if key in review["sites"] else
+                    1 if row["observed"] or record.get("reason") or record.get("demographics") else 0)
+        if priority or row["actual"] is not None:
+            candidates.append((-priority, -row["year"], key, review["trials"].get(key, {}).get("title")))
+    options = [{"label": f"{key} · {title or -year}", "value": key}
+               for _, year, key, title in sorted(candidates)]
+    return options, (current if any(row["value"] == current for row in options)
+                     else options[0]["value"] if options else None)
+
+
+@callback(
+    Output("trial-evidence-detail", "children"),
+    Input("trial-evidence-study", "value"), Input("cause", "value"), Input("years", "value"),
+    Input("snapshot-poll", "n_intervals"), Input("workspace-tabs", "value"),
+)
+def render_evidence_study(nct_id, cause, years, _ticks, tab):
+    if tab != "trial-evidence":
+        return no_update
+    cohort, evidence, aligned = _trial_evidence_scope(cause, years)
+    row = next((record for record in cohort if record["nct_id"] == nct_id), None)
+    if row is None:
+        return html.P("Select a study with evidence for this disease and period.")
+    records = reviewed_evidence()
+    observed, review = evidence.get(nct_id, {}), records["trials"].get(nct_id)
+    sites = reconciled_review_sites(records, nct_id, row["actual"])
+    registry = f"https://clinicaltrials.gov/study/{nct_id}"
+    status = (row["status"] or "Unknown").replace("_", " ").lower()
+    count = f"{row['actual']:,}" if row["actual"] is not None else "unavailable"
+    detail = [
+        html.P([html.A(nct_id, href=registry, target="_blank", rel="noopener"),
+                f" · Registry status {status} · Actual enrolment {count}"]),
+    ]
+    if row["status"] in STOPPED and aligned:
+        detail.append(html.P(f"Sponsor-reported reason for stopping. {observed.get('reason') or 'Unavailable.'}"))
+    if observed.get("recruitment_details"):
+        detail.append(html.Details([
+            html.Summary("Reported recruitment details"),
+            html.P(observed["recruitment_details"]),
+        ]))
+    if review:
+        detail.append(html.P(
+            f"{review['target_basis']} of {review['target']:,}. Published count "
+            f"{review['published']:,} ({review['stage'].lower()}). {review['stop']}"
+        ))
+        if row["actual"] != review["published"]:
+            detail.append(html.P("The registered and published counts differ. The figures are shown with their source and population."))
+        if review.get("recruiting_until") and review.get("recruiting_from"):
+            days = (review["recruiting_until"] - review["recruiting_from"]).days
+            rate = review["published"] * 30.4375 / days
+            detail.append(html.P(
+                f"Reported recruitment from {review['recruiting_from']} to {review['recruiting_until']}. "
+                f"About {rate:.1f} participants per calendar month across the trial."
+            ))
+        detail.append(html.P("Attainment by a recruitment deadline is unverified in the reviewed sources."))
+        links = [html.A("Design", href=review["design"]), " · ", html.A("Primary results", href=review["results"])]
+        if review.get("country_counts") and sum(review["country_counts"].values()) == review["published"]:
+            countries = _resources(_snapshot_token()).set_index("country_iso3")["country_name"]
+            counts = ", ".join(f"{countries.get(key, key)} {value}" for key, value in review["country_counts"].items())
+            detail.append(html.P(f"Randomised population by reported country in the EU results. {counts}."))
+            links.extend([" · ", html.A("EU results", href=review["country_source"])])
+        detail.append(html.P(links))
+        if review.get("site_note"):
+            detail.append(html.P(review["site_note"]))
+    else:
+        detail.append(html.P("No source-checked trial target is available in this selection."))
+    if sites:
+        table = []
+        for label, site in sorted(sites.items(), key=lambda row: -row[1]["count"]):
+            entry = {"Site or code": label, "Participants": site["count"], "Deadline outcome": site_attainment(site)}
+            if any("target" in candidate for candidate in sites.values()):
+                entry.update({"Target": site.get("target"), "Deadline": str(site.get("deadline") or "")})
+            table.append(entry)
+        detail.append(dash_table.DataTable(
+            data=table, columns=[{"name": label, "id": label} for label in table[0]],
+            page_size=8, **TABLE_STYLE,
+        ))
+        detail.append(html.P("The site counts reconcile with the registry total. Coded sites retain their published identifiers."))
+    else:
+        detail.append(html.P("No reconciled site-level enrolment table is available for this study."))
+    if row["observed"]:
+        names = _resources(_snapshot_token()).set_index("country_iso3")["country_name"]
+        detail.append(html.Details([
+            html.Summary("Reconciled registry country counts"),
+            html.Ul([html.Li(f"{names.get(country, country)} · {total:,}")
+                     for country, total in row["observed"].items()]),
+        ]))
+    if observed.get("demographics"):
+        detail.append(html.Details([
+            html.Summary("Reported baseline demographics"),
+            *[html.P(f"{DIMENSIONS[dimension]} · " + ", ".join(f"{label} {total:,}" for label, total in counts.items()))
+              for dimension, counts in observed["demographics"].items()],
+        ]))
+    return detail
+
+
+@callback(
+    Output("trial-evidence-dag", "figure"), Output("trial-evidence-causal", "children"),
+    Input("workspace-tabs", "value"), Input("cause", "value"), Input("trial-evidence-question", "value"),
+)
+def render_causal_question(tab, cause, question_key):
+    if tab != "trial-evidence":
+        return no_update, no_update
+    q = CAUSAL_QUESTIONS[question_key]
+    nodes = {
+        "baseline": (0.24, 0.83, "Baseline confounders", WASH),
+        "exposure": (0.23, 0.52, q["exposure"], "#d5e5f5"),
+        "mediator": (0.52, 0.52, q["mediator"], WASH),
+        "later": (0.52, 0.19, q["later"], WASH),
+        "outcome": (0.81, 0.52, q["outcome"], "#f4dbce"),
+    }
+    figure = _base_figure()
+    for parent, child in (("baseline", "exposure"), ("baseline", "outcome"), ("exposure", "mediator"),
+                          ("mediator", "outcome"), ("mediator", "later"), ("later", "outcome")):
+        x0, y0, _, _ = nodes[parent]
+        x1, y1, _, _ = nodes[child]
+        figure.add_annotation(
+            x=x1, y=y1, ax=x0, ay=y0, xref="x", yref="y", axref="x", ayref="y",
+            text="", arrowhead=2, arrowwidth=1.5, arrowsize=1.2, arrowcolor=INK2,
+            standoff=23 if y0 != y1 else 42, startstandoff=24 if y0 != y1 else 42,
+        )
+    for x, y, label, color in nodes.values():
+        words = label.split()
+        wrapped = label if len(words) < 3 else " ".join(words[:2]) + "<br>" + " ".join(words[2:])
+        figure.add_annotation(
+            x=x, y=y, text=wrapped, showarrow=False, bgcolor=color, bordercolor=RULE, borderpad=7,
+            font=dict(size=11, color=INK), align="center",
+        )
+    style_figure(figure, 310).update_xaxes(range=[0, 1], visible=False, fixedrange=True)
+    figure.update_yaxes(range=[0, 1], visible=False, fixedrange=True)
+    return figure, [
+        html.H4(f"Causal effect unavailable for {DISEASE_PATTERNS[cause][0]}"),
+        html.P(q["time_zero"]),
+        html.P([html.B("Measure before the decision. "), q["confounders"]]),
+        html.P("Early recruitment and later changes can be consequences of the initial decision. "
+               "Keep their timing visible when estimating the total effect."),
+        html.P(q["gap"]),
+        html.P("Comparability and overlap between strategies cannot be assessed with the available records."),
+        html.A("Target trial design", href="https://www.bmj.com/content/378/bmj-2022-071108"),
+    ]
 
 
 def _fmt_share(value: float, math: bool = False) -> str:
