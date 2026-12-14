@@ -1,11 +1,11 @@
 # Disease matching validation
 
-**Status: INCOMPLETE.** Generated 2026-12-12T16:18:49+00:00.
+**Status: INCOMPLETE.** Generated 2026-12-14T17:51:21+00:00.
 Scored labels: 568 of 597; uncertain labels: 29.
 Independent verification recorded: no.
 Named reviewers: none
 Rules at sampling: `1c36cdc14afbd1108c21d9e41d1d95a70381b5b1bc030370027421a4b9dd79e2`. Current rules: `05f8c545d93d47136dde07160034673f915fcd1cba09d0601066757b1ed15ff3`.
-The release check requires dated labels, a second blinded review on at least 20% of each cohort, Cohen’s κ of at least 0.8 and lower precision and recall bounds of 70% and 60%, respectively.
+The release check requires one named reviewer and a review date on every sampled record, and lower precision and recall bounds of 70% and 60%, respectively.
 
 ## Method
 
@@ -15,41 +15,41 @@ Precision and recall use inverse-sampling weights because classifier-negative ne
 
 ## Results by disease
 
-| Disease | Labelled | Precision (95% bounds) | Recall (95% bounds) | Second review | κ | State |
-| --- | ---: | ---: | ---: | ---: | ---: | --- |
-| HIV/AIDS | 14 | 100.0% (70.1%–100.0%) | 92.5% (63.2%–98.9%) | 0 | nan | unverified |
-| Tuberculosis | 16 | 90.0% (59.6%–100.0%) | 97.0% (67.1%–100.0%) | 0 | nan | unverified |
-| Malaria | 11 | 100.0% (72.2%–100.0%) | 100.0% (72.2%–100.0%) | 0 | nan | unverified |
-| Lower respiratory infections | 19 | 77.8% (44.4%–100.0%) | 47.7% (20.1%–100.0%) | 0 | nan | unverified |
-| Diarrhoeal diseases | 20 | 60.0% (30.0%–90.0%) | 100.0% (61.0%–100.0%) | 0 | nan | unverified |
-| Viral hepatitis | 14 | 100.0% (72.2%–100.0%) | 98.2% (70.4%–100.0%) | 0 | nan | unverified |
-| Meningitis | 13 | 75.0% (37.5%–100.0%) | 98.0% (59.5%–100.0%) | 0 | nan | unverified |
-| Measles | 20 | 100.0% (72.2%–100.0%) | 79.6% (53.0%–94.0%) | 0 | nan | unverified |
-| Neglected tropical diseases | 18 | 100.0% (72.2%–100.0%) | 93.4% (65.8%–99.0%) | 0 | nan | unverified |
-| Maternal conditions | 20 | 100.0% (72.2%–100.0%) | 84.3% (56.2%–100.0%) | 0 | nan | unverified |
-| Neonatal conditions | 19 | 100.0% (72.2%–100.0%) | 70.2% (35.4%–100.0%) | 0 | nan | unverified |
-| Trachea, bronchus and lung cancers | 18 | 100.0% (72.2%–100.0%) | 100.0% (72.2%–100.0%) | 0 | nan | unverified |
-| Breast cancer | 19 | 100.0% (72.2%–100.0%) | 94.7% (67.0%–99.4%) | 0 | nan | unverified |
-| Cervical cancer | 20 | 100.0% (72.2%–100.0%) | 72.2% (37.9%–100.0%) | 0 | nan | unverified |
-| Colorectal cancer | 13 | 100.0% (72.2%–100.0%) | 100.0% (72.2%–100.0%) | 0 | nan | unverified |
-| Liver cancer | 20 | 90.0% (59.6%–100.0%) | 61.8% (36.6%–82.0%) | 0 | nan | unverified |
-| Stomach cancer | 20 | 90.0% (59.6%–100.0%) | 84.9% (55.4%–100.0%) | 0 | nan | unverified |
-| Prostate cancer | 17 | 100.0% (72.2%–100.0%) | 100.0% (72.2%–100.0%) | 0 | nan | unverified |
-| Ischaemic heart disease | 18 | 100.0% (70.1%–100.0%) | 92.1% (61.9%–100.0%) | 0 | nan | unverified |
-| Stroke | 18 | 100.0% (70.1%–100.0%) | 94.5% (64.5%–100.0%) | 0 | nan | unverified |
-| Hypertensive heart disease | 15 | 100.0% (56.6%–100.0%) | 100.0% (56.6%–100.0%) | 0 | nan | unverified |
-| Diabetes mellitus | 19 | 100.0% (72.2%–100.0%) | 94.7% (66.5%–100.0%) | 0 | nan | unverified |
-| Kidney diseases | 19 | 77.8% (44.4%–100.0%) | 76.7% (40.9%–100.0%) | 0 | nan | unverified |
-| Chronic obstructive pulmonary disease | 19 | 100.0% (70.1%–100.0%) | 71.1% (40.9%–100.0%) | 0 | nan | unverified |
-| Asthma | 12 | 100.0% (72.2%–100.0%) | 100.0% (72.2%–100.0%) | 0 | nan | unverified |
-| Depressive disorders | 18 | 50.0% (12.5%–87.5%) | 94.9% (48.2%–100.0%) | 0 | nan | unverified |
-| Anxiety disorders | 20 | 0.0% (0.0%–27.8%) | 0.0% (0.0%–65.8%) | 0 | nan | unverified |
-| Alzheimer's disease and dementias | 20 | 90.0% (59.6%–100.0%) | 100.0% (70.1%–100.0%) | 0 | nan | unverified |
-| Cirrhosis of the liver | 18 | 100.0% (70.1%–100.0%) | 80.0% (52.9%–93.4%) | 0 | nan | unverified |
-| Road traffic injuries | 20 | 100.0% (72.2%–100.0%) | 37.0% (16.5%–63.7%) | 0 | nan | unverified |
-| Self-harm | 19 | 90.0% (59.6%–100.0%) | 100.0% (70.1%–100.0%) | 0 | nan | unverified |
-| Sickle cell disease | 11 | 100.0% (72.2%–100.0%) | 98.9% (71.1%–100.0%) | 0 | nan | unverified |
-| Congenital anomalies | 11 | 100.0% (20.7%–100.0%) | 16.4% (0.9%–100.0%) | 0 | nan | unverified |
+| Disease | Labelled | Precision (95% bounds) | Recall (95% bounds) | State |
+| --- | ---: | ---: | ---: | --- |
+| HIV/AIDS | 14 | 100.0% (70.1%–100.0%) | 92.5% (63.2%–98.9%) | unverified |
+| Tuberculosis | 16 | 90.0% (59.6%–100.0%) | 97.0% (67.1%–100.0%) | unverified |
+| Malaria | 11 | 100.0% (72.2%–100.0%) | 100.0% (72.2%–100.0%) | unverified |
+| Lower respiratory infections | 19 | 77.8% (44.4%–100.0%) | 47.7% (20.1%–100.0%) | unverified |
+| Diarrhoeal diseases | 20 | 60.0% (30.0%–90.0%) | 100.0% (61.0%–100.0%) | unverified |
+| Viral hepatitis | 14 | 100.0% (72.2%–100.0%) | 98.2% (70.4%–100.0%) | unverified |
+| Meningitis | 13 | 75.0% (37.5%–100.0%) | 98.0% (59.5%–100.0%) | unverified |
+| Measles | 20 | 100.0% (72.2%–100.0%) | 79.6% (53.0%–94.0%) | unverified |
+| Neglected tropical diseases | 18 | 100.0% (72.2%–100.0%) | 93.4% (65.8%–99.0%) | unverified |
+| Maternal conditions | 20 | 100.0% (72.2%–100.0%) | 84.3% (56.2%–100.0%) | unverified |
+| Neonatal conditions | 19 | 100.0% (72.2%–100.0%) | 70.2% (35.4%–100.0%) | unverified |
+| Trachea, bronchus and lung cancers | 18 | 100.0% (72.2%–100.0%) | 100.0% (72.2%–100.0%) | unverified |
+| Breast cancer | 19 | 100.0% (72.2%–100.0%) | 94.7% (67.0%–99.4%) | unverified |
+| Cervical cancer | 20 | 100.0% (72.2%–100.0%) | 72.2% (37.9%–100.0%) | unverified |
+| Colorectal cancer | 13 | 100.0% (72.2%–100.0%) | 100.0% (72.2%–100.0%) | unverified |
+| Liver cancer | 20 | 90.0% (59.6%–100.0%) | 61.8% (36.6%–82.0%) | unverified |
+| Stomach cancer | 20 | 90.0% (59.6%–100.0%) | 84.9% (55.4%–100.0%) | unverified |
+| Prostate cancer | 17 | 100.0% (72.2%–100.0%) | 100.0% (72.2%–100.0%) | unverified |
+| Ischaemic heart disease | 18 | 100.0% (70.1%–100.0%) | 92.1% (61.9%–100.0%) | unverified |
+| Stroke | 18 | 100.0% (70.1%–100.0%) | 94.5% (64.5%–100.0%) | unverified |
+| Hypertensive heart disease | 15 | 100.0% (56.6%–100.0%) | 100.0% (56.6%–100.0%) | unverified |
+| Diabetes mellitus | 19 | 100.0% (72.2%–100.0%) | 94.7% (66.5%–100.0%) | unverified |
+| Kidney diseases | 19 | 77.8% (44.4%–100.0%) | 76.7% (40.9%–100.0%) | unverified |
+| Chronic obstructive pulmonary disease | 19 | 100.0% (70.1%–100.0%) | 71.1% (40.9%–100.0%) | unverified |
+| Asthma | 12 | 100.0% (72.2%–100.0%) | 100.0% (72.2%–100.0%) | unverified |
+| Depressive disorders | 18 | 50.0% (12.5%–87.5%) | 94.9% (48.2%–100.0%) | unverified |
+| Anxiety disorders | 20 | 0.0% (0.0%–27.8%) | 0.0% (0.0%–65.8%) | unverified |
+| Alzheimer's disease and dementias | 20 | 90.0% (59.6%–100.0%) | 100.0% (70.1%–100.0%) | unverified |
+| Cirrhosis of the liver | 18 | 100.0% (70.1%–100.0%) | 80.0% (52.9%–93.4%) | unverified |
+| Road traffic injuries | 20 | 100.0% (72.2%–100.0%) | 37.0% (16.5%–63.7%) | unverified |
+| Self-harm | 19 | 90.0% (59.6%–100.0%) | 100.0% (70.1%–100.0%) | unverified |
+| Sickle cell disease | 11 | 100.0% (72.2%–100.0%) | 98.9% (71.1%–100.0%) | unverified |
+| Congenital anomalies | 11 | 100.0% (20.7%–100.0%) | 16.4% (0.9%–100.0%) | unverified |
 
 ## Published matching rules
 

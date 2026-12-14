@@ -72,7 +72,6 @@ PREDICTION_COLUMNS = [
 VALID_LABELS = {"include": True, "exclude": False}
 MIN_PRECISION_LOWER = 0.70
 MIN_RECALL_LOWER = 0.60
-SECOND_REVIEW_COLUMNS = ["second_label", "second_reviewer", "second_review_date"]
 
 
 def _now() -> str:
@@ -270,7 +269,6 @@ def generate_sample(
                     "reviewer": "",
                     "review_date": "",
                     "review_notes": "",
-                    **dict.fromkeys(SECOND_REVIEW_COLUMNS, ""),
                 })
                 prediction_rows.append({
                     "review_id": review_id,
@@ -281,7 +279,7 @@ def generate_sample(
                     "sample_weight": weight,
                 })
 
-    review = pd.DataFrame(review_rows, columns=[*REVIEW_COLUMNS, *SECOND_REVIEW_COLUMNS]).sort_values(
+    review = pd.DataFrame(review_rows, columns=REVIEW_COLUMNS).sort_values(
         ["cause_code", "review_id"]
     )
     predictions = pd.DataFrame(prediction_rows, columns=PREDICTION_COLUMNS).sort_values(
@@ -351,23 +349,6 @@ def _metric_bounds(labeled: pd.DataFrame, cause: str) -> tuple[float, float, flo
     return tuple(result)
 
 
-def _review_agreement(disease: pd.DataFrame) -> tuple[int, float]:
-    if not set(SECOND_REVIEW_COLUMNS) <= set(disease):
-        return 0, math.nan
-    valid = (disease["is_labeled"] & disease["second_label"].isin(VALID_LABELS)
-             & disease["reviewer"].str.strip().ne("")
-             & disease["second_reviewer"].str.strip().ne("")
-             & disease["second_reviewer"].str.strip().str.casefold().ne(disease["reviewer"].str.strip().str.casefold())
-             & pd.to_datetime(disease["second_review_date"], format="%Y-%m-%d", errors="coerce").notna())
-    pairs = disease.loc[valid]
-    if pairs.empty:
-        return 0, math.nan
-    a = pairs["review_label"].eq("include")
-    b = pairs["second_label"].eq("include")
-    chance = a.mean() * b.mean() + (1 - a.mean()) * (1 - b.mean())
-    return len(pairs), _safe_ratio((a == b).mean() - chance, 1 - chance)
-
-
 def score_reviews(
     review_path: Path = REVIEW_PATH,
     predictions_path: Path = PREDICTIONS_PATH,
@@ -423,12 +404,10 @@ def score_reviews(
         fn = float(weight[~pred & actual].sum())
         tn = float(weight[~pred & ~actual].sum())
         p_low, p_high, r_low, r_high = _metric_bounds(labeled, cause_code)
-        paired, kappa = _review_agreement(disease)
         signed = (len(labeled) == len(disease) and len(labeled) >= min_reviewed_per_disease
                   and labeled["reviewer"].str.strip().ne("").all()
                   and pd.to_datetime(labeled["review_date"], format="%Y-%m-%d", errors="coerce").notna().all())
-        agreement_ok = paired >= math.ceil(0.20 * len(disease)) and kappa >= 0.8
-        if not current or not independently_verified or not signed or not agreement_ok:
+        if not current or not independently_verified or not signed:
             state = "unverified"
         elif p_low >= MIN_PRECISION_LOWER and r_low >= MIN_RECALL_LOWER:
             state = "passed"
@@ -449,7 +428,7 @@ def score_reviews(
             "recall": _safe_ratio(tp, tp + fn),
             "precision_lower": p_low, "precision_upper": p_high,
             "recall_lower": r_low, "recall_upper": r_high,
-            "signed": signed, "second_reviewed": paired, "cohen_kappa": kappa,
+            "signed": signed,
             "interpretability": state,
             "near_matches_reviewed": int((~pred).sum()) if len(labeled) else 0,
         })
@@ -500,8 +479,8 @@ def _write_report(metrics: pd.DataFrame, summary: dict, path: Path) -> None:
         f"Independent verification recorded: {'yes' if summary['independently_verified'] else 'no'}.",
         "Named reviewers: " + (", ".join(summary["reviewers"]) or "none"),
         f"Rules at sampling: `{summary['rules_sha256'] or 'unsealed'}`. Current rules: `{summary['current_rules_sha256']}`.",
-        "The release check requires dated labels, a second blinded review on at least 20% of each cohort, "
-        "Cohen’s κ of at least 0.8 and lower precision and recall bounds of 70% and 60%, respectively.",
+        "The release check requires one named reviewer and a review date on every sampled record, "
+        "and lower precision and recall bounds of 70% and 60%, respectively.",
         "",
         "## Method",
         "",
@@ -520,15 +499,14 @@ def _write_report(metrics: pd.DataFrame, summary: dict, path: Path) -> None:
         "",
         "## Results by disease",
         "",
-        "| Disease | Labelled | Precision (95% bounds) | Recall (95% bounds) | Second review | κ | State |",
-        "| --- | ---: | ---: | ---: | ---: | ---: | --- |",
+        "| Disease | Labelled | Precision (95% bounds) | Recall (95% bounds) | State |",
+        "| --- | ---: | ---: | ---: | --- |",
     ]
     for row in metrics.itertuples(index=False):
         lines.append(
             f"| {row.cause_name} | {row.reviewed} | {_metric(row.precision)} "
             f"({_metric(row.precision_lower)}–{_metric(row.precision_upper)}) | {_metric(row.recall)} "
-            f"({_metric(row.recall_lower)}–{_metric(row.recall_upper)}) | {row.second_reviewed} | "
-            f"{row.cohen_kappa:.2f} | {row.interpretability} |"
+            f"({_metric(row.recall_lower)}–{_metric(row.recall_upper)}) | {row.interpretability} |"
         )
     lines.extend([
         "",

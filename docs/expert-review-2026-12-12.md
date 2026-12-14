@@ -112,7 +112,7 @@ Probes confirmed outside the sample: `DM` matches dermatomyositis as diabetes. "
 
 ### 2.4 What the independent reviewers do
 
-1. **Blind check first.** Before looking at the proposals, label a random 20% of rows per disease with `proposed_label` and `proposal_rationale` hidden, for example in a copy of the file with those columns deleted. Report Cohen's κ against the proposals. This measures agreement without anchoring on the proposals. If κ < 0.8 in a disease group, review that group in full without the proposals.
+1. **Single reviewer.** The project uses one named reviewer per record. There is no second-reviewer column and no agreement statistic. To limit anchoring on the proposals, label each row before reading `proposed_label` and `proposal_rationale`, for example in a copy of the file with those columns hidden.
 2. **Verify every row.** For each row, confirm or change `review_label`, write your name in `reviewer` and the date in `review_date`, and give a reason in `review_notes` whenever you change the label. Resolve all 29 `uncertain` rows, and every row whose rationale names a convention (search `proposal_rationale` for "convention", "GHE", "attribut").
 3. **Decide the conventions** in section 9 before step 2. Several labels depend on them.
 4. **Re-score** with `python -m py.disease_validation score --min-reviewed-per-disease 10`. Report the agreement between proposals and reviewers by comparing `proposed_label` with the final `review_label`.
@@ -184,7 +184,7 @@ Probes confirmed outside the sample: `DM` matches dermatomyositis as diabetes. "
 ## 7. Validation framework gaps
 
 1. **The gate checks existence, not fitness.** `py/validation.py` passes the classifier check when the review is complete, current and flagged as verified. It never looks at the metrics. With today's file, setting `independently_verified: true` would turn the gate green while ANXIETY precision is 0%. Add a per-disease threshold, for example lower 95% bound of precision ≥ 0.7, and mark failing diseases "not interpretable" in the UI rather than failing the whole build.
-2. **No inter-rater agreement.** The workflow supports one reviewer per row. Add a second-reviewer column and κ to the report.
+2. **Single-reviewer design.** The project owner has chosen one reviewer per record. The scorer therefore reports no inter-rater agreement, and reviewer error cannot be measured. Report this limitation with the results.
 3. **No confidence intervals** in `metrics.csv` or the generated report. Add the stratified bootstrap used here.
 4. **No regression set.** The 90 disagreement records should become contract tests, without being added to future blinded samples, so that rule fixes are verified.
 

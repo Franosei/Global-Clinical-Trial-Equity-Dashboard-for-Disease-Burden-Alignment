@@ -10,7 +10,6 @@ from py.disease_validation import (
     PREDICTION_COLUMNS,
     REVIEW_COLUMNS,
     _metric_bounds,
-    _review_agreement,
     load_review_queries,
     rules_frame,
     rules_sha256,
@@ -123,15 +122,3 @@ def test_small_perfect_sample_does_not_pass_precision_gate():
     low, high, _, _ = _metric_bounds(labeled, "HIV")
     assert low < MIN_PRECISION_LOWER
     assert high == 1
-
-
-def test_agreement_excludes_the_same_reviewer_and_undated_rows():
-    reviewed = pd.DataFrame({
-        "is_labeled": [True] * 4,
-        "review_label": ["include", "exclude", "include", "exclude"],
-        "reviewer": ["Reviewer A"] * 4,
-        "second_label": ["include", "exclude", "exclude", "include"],
-        "second_reviewer": ["Reviewer B", "Reviewer B", "reviewer a", "Reviewer B"],
-        "second_review_date": ["2026-12-12", "2026-12-12", "2026-12-12", ""],
-    })
-    assert _review_agreement(reviewed) == (2, 1.0)
