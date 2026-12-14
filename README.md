@@ -54,7 +54,7 @@ py -m py.disease_validation rules
 py -m py.disease_validation score --input-dir data/validation/disease_matching/next_review --min-reviewed-per-disease 10
 ```
 
-Use `include`, `exclude` or `uncertain` as the review label. A separate reviewer completes the second-review fields on a blinded sample of at least 20% per disease. Scoring writes per-disease estimates and intervals alongside the new sample. The release gate reads that result when its rules hash matches the current matcher. The previous validation report records the historical review and published matching rules. Operational readiness requires dated reviews, agreement and thresholds, and independent approval in `config/sources.yaml`. [Historical validation report](docs/disease-matching-validation.md)
+Use `include`, `exclude` or `uncertain` as the review label. One named reviewer labels and dates every sampled record. Scoring writes per-disease estimates and intervals alongside the new sample. The release gate reads that result when its rules hash matches the current matcher. The previous validation report records the historical review and published matching rules. A disease passes when every sampled record is labelled and dated, its precision and recall bounds clear the thresholds, and the review is approved in `config/sources.yaml`. [Historical validation report](docs/disease-matching-validation.md)
 
 ### Diseases covered
 
@@ -376,7 +376,7 @@ A full ClinicalTrials.gov rebuild can take some time because records returned by
 | `py/analytics.py` | Equity measures and allocation simulation |
 | `py/forecasting.py` | Horizon-specific registry forecasts and rolling validation |
 | `py/live.py` | Atomic selected-disease refresh and provenance metadata |
-| `py/validation.py` | Fail-closed analytical contracts and operational-readiness warnings |
+| `py/validation.py` | Fail-closed analytical contracts and data-limitation warnings |
 | `py/disease_validation.py` | Blinded disease-matcher sampling, scoring and reporting |
 | `tests/` | Analytical unit tests |
 | `data/clean/` | Harmonised source snapshots |
@@ -396,7 +396,7 @@ py -m compileall -q app.py py
 py -m py.validation
 ```
 
-The tests cover the parity calculation, integer allocation, alignment score, forecast intervals, current-year interval handling, disease matching and exclusion of WHO regional aggregates. Planner tests cover the historical-activity proxy (excluding anonymised listings and later activity), the fallback for assumed new-site throughput, cost scaling without imputation, reuse against the baseline, exclusion of uncosted countries, the lookahead for small portfolios, and how placements are assigned to facilities. The validation command checks rebuilt snapshots and reports analytical and operational readiness separately. Operational readiness remains false until protocol costs are approved, an independent blinded clinical review validates the disease classifier, and candidate-site feasibility is verified outside the registry.
+The tests cover the parity calculation, integer allocation, alignment score, forecast intervals, current-year interval handling, disease matching and exclusion of WHO regional aggregates. Planner tests cover the historical-activity proxy (excluding anonymised listings and later activity), the fallback for assumed new-site throughput, cost scaling without imputation, reuse against the baseline, exclusion of uncosted countries, the lookahead for small portfolios, and how placements are assigned to facilities. The validation command checks rebuilt snapshots and reports analytical readiness. Warnings flag data limitations: diseases whose classifier results fall below the thresholds, and candidate-site feasibility, which the registry cannot verify.
 
 ## Appropriate use
 

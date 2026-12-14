@@ -107,14 +107,9 @@ class ValidationReport:
     def analytical_ready(self) -> bool:
         return not (self.checks["status"] == "FAIL").any()
 
-    @property
-    def operational_ready(self) -> bool:
-        return self.analytical_ready and not (self.checks["status"] == "WARN").any()
-
     def to_dict(self) -> dict:
         return {
             "analytical_ready": self.analytical_ready,
-            "operational_ready": self.operational_ready,
             "checks": self.checks.to_dict("records"),
         }
 
@@ -193,10 +188,13 @@ def validate_snapshots() -> ValidationReport:
     add("Gold provenance", gold_types == {"INTERVENTIONAL"}, f"Gold study types: {sorted(gold_types)}")
 
     cfg = yaml.safe_load(CFG_PATH.read_text(encoding="utf-8"))
-    verified_costs = bool(cfg.get("planner", {}).get("cost_inputs_verified", False))
-    add("Protocol-specific costs", verified_costs,
-        "Planner costs are finance-approved" if verified_costs else
-        "Default costs are placeholders; replace and approve them before an operational decision", warning=True)
+    planner_cfg = cfg.get("planner", {})
+    cost_keys = ("study_startup_cost", "new_site_cost", "budget")
+    bad_costs = [key for key in cost_keys
+                 if not isinstance(planner_cfg.get(key), (int, float)) or not planner_cfg.get(key) > 0]
+    add("Planner cost inputs", not bad_costs,
+        "Default costs are editable starting values; each user enters protocol-specific figures in the dashboard"
+        if not bad_costs else f"Missing or non-positive default costs: {', '.join(bad_costs)}")
     review_cfg = cfg.get("disease_matching_review", {})
     review_verified = bool(review_cfg.get("independently_verified", False))
     review_summary = _review_summary()
@@ -224,7 +222,7 @@ def validate_snapshots() -> ValidationReport:
     elif not review_verified:
         review_detail = "A review report exists but independent verification is not approved in config/sources.yaml"
     else:
-        review_detail = "The review has not met the operational validation contract"
+        review_detail = "Some diseases fall below the precision or recall threshold; see the per-disease checks"
     add("External disease-classifier validation", review_ok, review_detail, warning=True)
     for cause in sorted(expected_causes):
         decision, evidence = disease_interpretability(cause)

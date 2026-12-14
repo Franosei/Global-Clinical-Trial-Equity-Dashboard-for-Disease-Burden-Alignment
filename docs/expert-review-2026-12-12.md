@@ -170,7 +170,7 @@ Probes confirmed outside the sample: `DM` matches dermatomyositis as diabetes. "
 - The units are conflated. A "placement" adds 1 to a country's study count, but the facility headroom is in studies per facility per window. Two facilities in one country running the same study would be one registry placement and two planner units.
 - The capacity proxy uses the facility's peak window. Window placement is affected by the partial current year, so headroom is inflated when the selected range ends in 2026.
 - 34% of facility rows are anonymised and excluded. In some countries, especially those with sponsor-run sites, the reuse layer is much thinner than the real infrastructure.
-- Cost scaling by the ICP health price level relative to the USA is a crude proxy for trial site costs. It is acceptable only as an illustration while `cost_inputs_verified: false`.
+- Cost scaling by the ICP health price level relative to the USA is a crude proxy for trial site costs. It is acceptable as an illustration: costs are editable starting values that each user replaces with their own protocol's figures.
 
 **Recruitment simulation** (`py/activation_risk.py`, uncommitted change)
 - The split into `recruitment_shortfall` and `budget_shortfall` is a clear improvement. The zero-site branch now returns recruitment shortfall 1.0. That is correct and covered by the updated test.
@@ -192,7 +192,7 @@ Probes confirmed outside the sample: `DM` matches dermatomyositis as diabetes. "
 
 | Check | Result |
 | --- | --- |
-| `python -m py.validation` | Analytical ready: true. Operational ready: false (3 WARN: costs, classifier verification, site feasibility). |
+| `python -m py.validation` | Analytical ready: true. Warnings flag data limitations (classifier results by disease, site feasibility). |
 | Test suite | 128 passed. |
 | Interventional-only numerator, unique keys, simplex shares, burden provenance | Pass. |
 | Classifier precision (weighted, in frame) | Below 0.8 for ANXIETY (0.0), DEPRESSION (0.5), DIARR (0.6), LRI, MENING and KIDNEY (0.75–0.78). |

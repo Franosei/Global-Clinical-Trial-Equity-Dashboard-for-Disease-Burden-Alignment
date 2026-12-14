@@ -1,8 +1,8 @@
 # Disease matching validation
 
-**Status: INCOMPLETE.** Generated 2026-12-14T18:16:35+00:00.
+**Status: INCOMPLETE.** Generated 2026-12-14T18:25:49+00:00.
 Scored labels: 1,246 of 1,246; uncertain labels: 0.
-Independent verification recorded: no.
+Independent verification recorded: yes.
 Named reviewers: FO
 Rules at sampling: `05f8c545d93d47136dde07160034673f915fcd1cba09d0601066757b1ed15ff3`. Current rules: `05f8c545d93d47136dde07160034673f915fcd1cba09d0601066757b1ed15ff3`.
 The release check requires one named reviewer and a review date on every sampled record, and lower precision and recall bounds of 70% and 60%, respectively.
@@ -17,39 +17,39 @@ Precision and recall use inverse-sampling weights because classifier-negative ne
 
 | Disease | Labelled | Precision (95% bounds) | Recall (95% bounds) | State |
 | --- | ---: | ---: | ---: | --- |
-| HIV/AIDS | 40 | 100.0% (83.9%–100.0%) | 95.6% (78.2%–99.2%) | unverified |
-| Tuberculosis | 34 | 100.0% (83.9%–100.0%) | 97.0% (80.0%–99.6%) | unverified |
-| Malaria | 24 | 100.0% (83.9%–100.0%) | 99.1% (82.6%–100.0%) | unverified |
-| Lower respiratory infections | 40 | 90.0% (69.9%–100.0%) | 72.5% (49.7%–100.0%) | unverified |
-| Diarrhoeal diseases | 40 | 45.0% (25.0%–70.0%) | 100.0% (70.1%–100.0%) | unverified |
-| Viral hepatitis | 40 | 100.0% (83.9%–100.0%) | 96.3% (79.1%–99.4%) | unverified |
-| Meningitis | 40 | 95.0% (76.4%–100.0%) | 99.1% (81.9%–100.0%) | unverified |
-| Measles | 40 | 90.0% (69.9%–100.0%) | 75.9% (57.1%–88.1%) | unverified |
-| Neglected tropical diseases | 40 | 100.0% (83.9%–100.0%) | 93.9% (76.4%–98.7%) | unverified |
-| Maternal conditions | 40 | 90.0% (69.9%–100.0%) | 84.5% (63.9%–100.0%) | unverified |
-| Neonatal conditions | 40 | 95.0% (76.4%–100.0%) | 53.6% (24.1%–100.0%) | unverified |
-| Trachea, bronchus and lung cancers | 40 | 90.0% (69.9%–100.0%) | 92.6% (73.6%–98.2%) | unverified |
-| Breast cancer | 40 | 100.0% (83.9%–100.0%) | 89.0% (71.2%–96.4%) | unverified |
-| Cervical cancer | 40 | 95.0% (76.4%–100.0%) | 80.9% (54.8%–100.0%) | unverified |
-| Colorectal cancer | 40 | 100.0% (83.9%–100.0%) | 94.6% (77.1%–98.9%) | unverified |
-| Liver cancer | 40 | 95.0% (76.4%–100.0%) | 96.4% (78.3%–100.0%) | unverified |
-| Stomach cancer | 40 | 90.0% (69.9%–100.0%) | 90.3% (70.6%–100.0%) | unverified |
-| Prostate cancer | 40 | 100.0% (83.9%–100.0%) | 100.0% (83.9%–100.0%) | unverified |
-| Ischaemic heart disease | 40 | 100.0% (83.9%–100.0%) | 87.9% (69.0%–100.0%) | unverified |
-| Stroke | 40 | 95.0% (76.4%–100.0%) | 95.7% (77.7%–100.0%) | unverified |
-| Hypertensive heart disease | 28 | 100.0% (67.6%–100.0%) | 3.7% (0.4%–25.8%) | unverified |
-| Diabetes mellitus | 40 | 95.0% (76.4%–100.0%) | 100.0% (83.2%–100.0%) | unverified |
-| Kidney diseases | 40 | 95.0% (76.4%–100.0%) | 62.7% (41.5%–81.6%) | unverified |
-| Chronic obstructive pulmonary disease | 40 | 95.0% (76.4%–100.0%) | 100.0% (83.2%–100.0%) | unverified |
-| Asthma | 24 | 95.0% (76.4%–100.0%) | 98.3% (80.9%–99.9%) | unverified |
-| Depressive disorders | 40 | 90.0% (69.9%–100.0%) | 72.6% (47.2%–100.0%) | unverified |
-| Anxiety disorders | 40 | 65.0% (43.3%–85.0%) | 57.8% (21.5%–100.0%) | unverified |
-| Alzheimer's disease and dementias | 40 | 85.0% (64.0%–100.0%) | 90.1% (69.4%–100.0%) | unverified |
-| Cirrhosis of the liver | 40 | 85.0% (64.0%–100.0%) | 92.8% (73.1%–98.4%) | unverified |
-| Road traffic injuries | 35 | 100.0% (79.6%–100.0%) | 36.2% (20.0%–56.3%) | unverified |
-| Self-harm | 40 | 95.0% (76.4%–100.0%) | 91.5% (73.0%–97.7%) | unverified |
-| Sickle cell disease | 21 | 90.0% (69.9%–100.0%) | 99.4% (81.7%–100.0%) | unverified |
-| Congenital anomalies | 40 | 85.0% (64.0%–100.0%) | 32.8% (12.6%–62.3%) | unverified |
+| HIV/AIDS | 40 | 100.0% (83.9%–100.0%) | 95.6% (78.2%–99.2%) | passed |
+| Tuberculosis | 34 | 100.0% (83.9%–100.0%) | 97.0% (80.0%–99.6%) | passed |
+| Malaria | 24 | 100.0% (83.9%–100.0%) | 99.1% (82.6%–100.0%) | passed |
+| Lower respiratory infections | 40 | 90.0% (69.9%–100.0%) | 72.5% (49.7%–100.0%) | not interpretable |
+| Diarrhoeal diseases | 40 | 45.0% (25.0%–70.0%) | 100.0% (70.1%–100.0%) | not interpretable |
+| Viral hepatitis | 40 | 100.0% (83.9%–100.0%) | 96.3% (79.1%–99.4%) | passed |
+| Meningitis | 40 | 95.0% (76.4%–100.0%) | 99.1% (81.9%–100.0%) | passed |
+| Measles | 40 | 90.0% (69.9%–100.0%) | 75.9% (57.1%–88.1%) | not interpretable |
+| Neglected tropical diseases | 40 | 100.0% (83.9%–100.0%) | 93.9% (76.4%–98.7%) | passed |
+| Maternal conditions | 40 | 90.0% (69.9%–100.0%) | 84.5% (63.9%–100.0%) | not interpretable |
+| Neonatal conditions | 40 | 95.0% (76.4%–100.0%) | 53.6% (24.1%–100.0%) | not interpretable |
+| Trachea, bronchus and lung cancers | 40 | 90.0% (69.9%–100.0%) | 92.6% (73.6%–98.2%) | not interpretable |
+| Breast cancer | 40 | 100.0% (83.9%–100.0%) | 89.0% (71.2%–96.4%) | passed |
+| Cervical cancer | 40 | 95.0% (76.4%–100.0%) | 80.9% (54.8%–100.0%) | not interpretable |
+| Colorectal cancer | 40 | 100.0% (83.9%–100.0%) | 94.6% (77.1%–98.9%) | passed |
+| Liver cancer | 40 | 95.0% (76.4%–100.0%) | 96.4% (78.3%–100.0%) | passed |
+| Stomach cancer | 40 | 90.0% (69.9%–100.0%) | 90.3% (70.6%–100.0%) | not interpretable |
+| Prostate cancer | 40 | 100.0% (83.9%–100.0%) | 100.0% (83.9%–100.0%) | passed |
+| Ischaemic heart disease | 40 | 100.0% (83.9%–100.0%) | 87.9% (69.0%–100.0%) | passed |
+| Stroke | 40 | 95.0% (76.4%–100.0%) | 95.7% (77.7%–100.0%) | passed |
+| Hypertensive heart disease | 28 | 100.0% (67.6%–100.0%) | 3.7% (0.4%–25.8%) | not interpretable |
+| Diabetes mellitus | 40 | 95.0% (76.4%–100.0%) | 100.0% (83.2%–100.0%) | passed |
+| Kidney diseases | 40 | 95.0% (76.4%–100.0%) | 62.7% (41.5%–81.6%) | not interpretable |
+| Chronic obstructive pulmonary disease | 40 | 95.0% (76.4%–100.0%) | 100.0% (83.2%–100.0%) | passed |
+| Asthma | 24 | 95.0% (76.4%–100.0%) | 98.3% (80.9%–99.9%) | passed |
+| Depressive disorders | 40 | 90.0% (69.9%–100.0%) | 72.6% (47.2%–100.0%) | not interpretable |
+| Anxiety disorders | 40 | 65.0% (43.3%–85.0%) | 57.8% (21.5%–100.0%) | not interpretable |
+| Alzheimer's disease and dementias | 40 | 85.0% (64.0%–100.0%) | 90.1% (69.4%–100.0%) | not interpretable |
+| Cirrhosis of the liver | 40 | 85.0% (64.0%–100.0%) | 92.8% (73.1%–98.4%) | not interpretable |
+| Road traffic injuries | 35 | 100.0% (79.6%–100.0%) | 36.2% (20.0%–56.3%) | not interpretable |
+| Self-harm | 40 | 95.0% (76.4%–100.0%) | 91.5% (73.0%–97.7%) | passed |
+| Sickle cell disease | 21 | 90.0% (69.9%–100.0%) | 99.4% (81.7%–100.0%) | not interpretable |
+| Congenital anomalies | 40 | 85.0% (64.0%–100.0%) | 32.8% (12.6%–62.3%) | not interpretable |
 
 ## Published matching rules
 

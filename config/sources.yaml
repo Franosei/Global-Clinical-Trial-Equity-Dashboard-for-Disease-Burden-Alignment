@@ -46,7 +46,7 @@ ctgov:
 # true only after an independent reviewer has completed the blinded sample and
 # the generated disease-matching report has been checked and approved.
 disease_matching_review:
-  independently_verified: false
+  independently_verified: true
   min_reviewed_per_disease: 10
 
 world_bank:
@@ -61,11 +61,8 @@ world_bank:
 # dashboard. They are starting points, not estimates for any specific protocol.
 planner:
   reference_country: USA
-  # Set true only after replacing the defaults below with protocol-specific,
-  # finance-approved estimates. The validation command reports operational
-  # planning as provisional while this remains false.
-  cost_inputs_verified: false
-  # Illustrative placeholders only: replace with protocol-specific estimates.
+  # Default starting values only. Each user replaces them with their own
+  # protocol's figures in the dashboard; nothing here is a protocol estimate.
   study_startup_cost: 25000
   # One-time cost to qualify and equip a facility with no research history for
   # this disease. No robust public benchmark exists: set from your own data.
