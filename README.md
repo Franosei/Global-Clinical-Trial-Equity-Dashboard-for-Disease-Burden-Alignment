@@ -124,6 +124,8 @@ The causal diagrams specify questions about initial site commitments, activation
 
 The enforceable specifications are in `config/causal_design.yaml`. `py.causal_design.comparable_cohort` requires both exposure strategies inside the same prespecified exact-match strata, complete pre-exposure confounders and outcomes measured at the declared cutoff. It reports exclusions and balance and withholds causal estimation when either group is too small or residual imbalance exceeds 0.10. Variables that occur after the decision are explicitly barred from confounder adjustment.
 
+For the activation comparison, record the verified site affiliation as of authorisation using `academic_medical_centre`, `network_affiliated`, or `independent_or_part_time`. Both activation schedules must be represented within the same protocol, country, site type and initial quota band. Missing or unresolved affiliations stay outside the comparison. The planner also uses the study findings to guide local checks on staffing, travel burden, transit and referral reach. [Tufts CSDD site landscape study](https://www.clinicalleader.com/doc/the-site-landscape-is-evolving-but-how-tufts-csdd-shares-new-findings-0001)
+
 The repository includes `data/validation/trial_evidence.json.gz` and the matching enrolment snapshots. To refresh the evidence, bring all existing enrolment cohorts to the same ClinicalTrials.gov version, then run `py -m py.trial_evidence`. The dashboard uses stop reasons and demographics only when their registry version matches the enrolment cohort.
 
 ### Country enrolment and clinical classification

@@ -47,6 +47,10 @@ site:
   outcome_cutoff_column: common_site_followup_date
   confounders: [source_trial, country, site_type, planned_site_quota_band, eligible_patient_pool_band, staffing_readiness, approval_state, competing_trial_load]
   exact_match: [source_trial, country, site_type, planned_site_quota_band]
+  site_types:
+    academic_medical_centre: Academic medical centre–affiliated
+    network_affiliated: Network-affiliated
+    independent_or_part_time: Independent or part-time
   post_exposure: [actual_opening_date, later_staffing_changes, quota_revisions, early_accrual]
   minimum_per_group: 20
 

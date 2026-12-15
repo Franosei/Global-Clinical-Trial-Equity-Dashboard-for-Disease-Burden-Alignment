@@ -56,6 +56,7 @@ FACILITIES_PATH = ROOT / "data" / "clean" / "ctgov_facilities.parquet"
 RESOURCES_PATH = ROOT / "data" / "clean" / "country_resources.parquet"
 CFG = yaml.safe_load((ROOT / "config" / "sources.yaml").read_text(encoding="utf-8"))
 PLANNING_BENCHMARKS = yaml.safe_load((ROOT / "config" / "planning_benchmarks.yaml").read_text(encoding="utf-8"))
+TUFTS_SITE_LANDSCAPE_URL = PLANNING_BENCHMARKS["site_landscape"]["source"]
 POLL_MS = int(CFG.get("live", {}).get("dashboard_poll_seconds", 300)) * 1000
 FRESHNESS_WARNING_HOURS = int(CFG.get("live", {}).get("freshness_warning_hours", 36))
 FORECAST_HORIZON = int(CFG.get("live", {}).get("forecast_horizon_years", 3))
@@ -433,6 +434,40 @@ TRIAL_FIELDS = (
     ("Cost per enrolled participant (US$)", "trial-participant-cost", 5_000, 0, 100,
      "Direct site costs across the participant’s time in the study"),
 )
+SITE_MIXES = {"a": "Mix A", "b": "Mix B"}
+SITE_MIX_METRICS = {
+    "frequent_transit_pct": "Sites reporting very frequent participant public transport use (%)",
+    "clinical_staff_per_site": "Clinical staff per site",
+    "trials_per_site_year": "Trials per site per year",
+}
+
+
+def _site_mix_panel():
+    site_types = causal_designs()["site"].site_types
+    return html.Details([
+        html.Summary("Compare site mixes with Tufts benchmarks"),
+        html.P("Enter the number of sites of each type in up to two proposed mixes. "
+               "The table weights the survey figures by your site counts. Blank counts contribute zero sites."),
+        html.Div([
+            html.Fieldset([
+                html.Legend(mix_name),
+                html.Div([
+                    html.Div([
+                        html.Label(label, htmlFor=f"site-mix-{mix}-{key}"),
+                        dcc.Input(id=f"site-mix-{mix}-{key}", type="number", min=0, step=1, debounce=True,
+                                  className="money-input", persistence=True, persistence_type="session"),
+                    ], className="planner-field")
+                    for key, label in site_types
+                ], className="plan-fields"),
+            ])
+            for mix, mix_name in SITE_MIXES.items()
+        ], className="plan-inputs"),
+        html.Div(id="site-mix-benchmarks", role="status"),
+        html.P(f"{PLANNING_BENCHMARKS['site_landscape']['survey_year']} site survey. "
+               "Site staff reported public transport use, staffing and trial volume. "
+               "Use the comparison to guide local feasibility checks.", className="workflow-hint"),
+        html.A("Tufts CSDD study, Tables 6 and 7", href=TUFTS_SITE_LANDSCAPE_URL),
+    ], className="workflow-disclosure activation-controls")
 
 
 def trial_plan_content() -> list:
@@ -477,6 +512,7 @@ def trial_plan_content() -> list:
                    className="workflow-hint"),
         ], className="workflow-disclosure activation-controls"),
         dcc.Loading(html.Div(id="trial-plan-result"), type="dot", color=VERMILION),
+        _site_mix_panel(),
         html.Button("Test a recruitment decision", id="open-causal-workspace", n_clicks=0,
                     className="workflow-action"),
     ]
@@ -1419,6 +1455,32 @@ def _scenario_table(frame):
     )
 
 
+@callback(
+    Output("site-mix-benchmarks", "children"),
+    {mix: {key: Input(f"site-mix-{mix}-{key}", "value") for key, _ in causal_designs()["site"].site_types}
+     for mix in SITE_MIXES},
+)
+def render_site_mix_benchmarks(a, b):
+    benchmarks = PLANNING_BENCHMARKS["site_landscape"]["segments"]
+    site_types = causal_designs()["site"].site_types
+    table = {"Survey measure": list(SITE_MIX_METRICS.values())}
+    for key, label in site_types:
+        table[label] = [benchmarks[key][metric] for metric in SITE_MIX_METRICS]
+    notes = []
+    for mix_name, inputs in zip(SITE_MIXES.values(), (a, b), strict=True):
+        counts = {key: 0 if value is None else value for key, value in inputs.items()}
+        if any(not np.isfinite(value) or value < 0 or value % 1 for value in counts.values()):
+            notes.append(html.P(f"Enter whole, non-negative site counts for {mix_name}."))
+            continue
+        total = sum(counts.values())
+        if total:
+            table[f"{mix_name} ({total:,.0f} sites)"] = [
+                round(sum((count / total) * benchmarks[key][metric] for key, count in counts.items()), 1)
+                for metric in SITE_MIX_METRICS
+            ]
+    return [*notes, _scenario_table(pd.DataFrame(table))]
+
+
 def _approved_budget_panel(cause, protocol, baseline, names, token):
     path = os.getenv("ATLAS_APPROVED_PLAN_INPUTS")
     if not path:
@@ -1822,6 +1884,17 @@ def render_trial_plan(tab, cause_code, years, target, months, rate, budget, star
         html.P(f"{coverage_note} Confirm patient eligibility overlap and local capacity "
                "with sites. Participant shares use only country totals that reconcile to the reported study total.",
                className="workflow-hint"),
+        html.Details([
+            html.Summary("Check patient access and site readiness"),
+            html.Ul([
+                html.Li("Verify the site's affiliation and the staff available for this protocol."),
+                html.Li("Estimate door-to-door travel time and cost for eligible patients, including repeated visits."),
+                html.Li("Check public transport at visit times and ask which communities the site can reach through referrals."),
+            ]),
+            html.P("Tufts CSDD observed differences in patient travel and staffing across site types. "
+                   "Confirm these details with each candidate facility.", className="workflow-hint"),
+            html.A("Tufts CSDD site landscape study", href=TUFTS_SITE_LANDSCAPE_URL),
+        ], className="workflow-disclosure"),
         _country_activation_comparison(plan, names),
         html.Details([html.Summary("Country allocation and activation risks"), _scenario_table(table)],
                      className="workflow-disclosure") if not table.empty else
@@ -2133,6 +2206,15 @@ def render_causal_question(tab, question_key, cause=None):
         html.P(q["timing"], className="workflow-hint"),
         html.A("Target trial design and assumptions", href="https://www.bmj.com/content/378/bmj-2022-071108"),
     ]
+    if causal.site_types:
+        requirements.insert(1, html.Div([
+            html.P("Match sites within the same protocol, country, quota band and site type. "
+                   "Verify affiliation as of site authorisation."),
+            html.Ul([html.Li(label) for _, label in causal.site_types]),
+            html.P("Sites with unresolved affiliation stay outside the comparison. Count authorised sites with "
+                   "documented zero enrolment at the same elapsed follow-up as other sites."),
+            html.A("Tufts CSDD site landscape study", href=TUFTS_SITE_LANDSCAPE_URL),
+        ]))
     return graph, verdict, requirements
 
 

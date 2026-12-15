@@ -52,6 +52,23 @@ recruitment:
       median: 0.39
       trial_iqr: [0.27, 0.47]
       participant_stage: randomised
+site_landscape:
+  source: https://www.clinicalleader.com/doc/the-site-landscape-is-evolving-but-how-tufts-csdd-shares-new-findings-0001
+  survey_year: 2025
+  # Tables 6 and 7. Transit is the percentage of sites reporting very frequent use by participants.
+  segments:
+    academic_medical_centre:
+      frequent_transit_pct: 23.8
+      clinical_staff_per_site: 43.1
+      trials_per_site_year: 27.3
+    network_affiliated:
+      frequent_transit_pct: 22.1
+      clinical_staff_per_site: 22.0
+      trials_per_site_year: 20.4
+    independent_or_part_time:
+      frequent_transit_pct: 14.6
+      clinical_staff_per_site: 23.9
+      trials_per_site_year: 15.2
 costs:
   source: https://cdn.aglty.io/phrma/fact-sheets/clinical-trials/TEConomy_PhRMA-_Biopharma-Industry-Sponsored-Clinical-Trials.2025-Report.Final_.pdf#page=13
   country: USA

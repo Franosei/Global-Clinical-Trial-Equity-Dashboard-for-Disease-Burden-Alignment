@@ -1,0 +1,5 @@
+review_id,cause_code,cause_name,target_definition,nct_id,brief_title,conditions,source_queries,review_label,reviewer,review_date,review_notes
+r0,HIV,HIV/AIDS,,,,,,include,Independent reviewer,,
+r1,HIV,HIV/AIDS,,,,,,exclude,Independent reviewer,,
+r2,HIV,HIV/AIDS,,,,,,include,Independent reviewer,,
+r3,HIV,HIV/AIDS,,,,,,exclude,Independent reviewer,,

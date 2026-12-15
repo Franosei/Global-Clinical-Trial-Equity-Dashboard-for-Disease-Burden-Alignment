@@ -34,6 +34,7 @@ class CausalDesign:
     exact_match: tuple[str, ...]
     post_exposure: tuple[str, ...]
     minimum_per_group: int
+    site_types: tuple[tuple[str, str], ...] = ()
 
 
 @lru_cache(maxsize=2)
@@ -48,6 +49,9 @@ def _load_designs(_stamp: int) -> dict[str, CausalDesign]:
         exact = tuple(item["exact_match"])
         if not set(exact) <= set(confounders):
             raise ValueError(f"{key} exact-match fields must be pre-exposure confounders")
+        site_types = tuple(item.get("site_types", {}).items())
+        if site_types and "site_type" not in exact:
+            raise ValueError(f"{key} must match on site_type when site types are defined")
         designs[key] = CausalDesign(
             key=key,
             assignment=item["assignment"],
@@ -61,6 +65,7 @@ def _load_designs(_stamp: int) -> dict[str, CausalDesign]:
             exact_match=exact,
             post_exposure=tuple(item["post_exposure"]),
             minimum_per_group=int(item["minimum_per_group"]),
+            site_types=site_types,
         )
     return designs
 
@@ -99,6 +104,9 @@ def comparable_cohort(records: pd.DataFrame, design: CausalDesign) -> tuple[pd.D
     reason = pd.Series("", index=frame.index, dtype="string")
     missing = frame[list(required)].isna().any(axis=1)
     reason.loc[missing] = "missing_required_value"
+    if design.site_types:
+        valid_site_type = frame["site_type"].isin(dict(design.site_types))
+        reason.loc[reason.eq("") & ~valid_site_type] = "unclassified_site_type"
     invalid_exposure = ~frame["exposure"].isin(design.exposure_values)
     reason.loc[reason.eq("") & invalid_exposure] = "invalid_exposure"
 

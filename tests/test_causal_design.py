@@ -74,3 +74,26 @@ def test_every_dashboard_question_has_a_complete_causal_specification():
     assert set(designs) == {"reminder", "multimedia", "trial", "site", "representation"}
     assert all(design.exact_match for design in designs.values())
     assert all(design.outcome_cutoff_column not in design.confounders for design in designs.values())
+
+
+def test_activation_comparison_matches_verified_site_type_and_retains_zero_enrolment():
+    design = replace(causal_designs()["site"], minimum_per_group=1)
+    early, later = design.exposure_values
+    records = pd.DataFrame([
+        {
+            "unit_id": str(i), "exposure": exposure, "site_type": site_type, "outcome": outcome,
+            "time_zero": "2025-01-01", "exposure_assigned_on": "2025-01-01",
+            "confounders_measured_on": "2024-12-30", "outcome_measured_on": "2025-04-01",
+            "common_site_followup_date": "2025-04-01", "source_trial": "NCT01234567",
+            "country": "GBR", "planned_site_quota_band": "1-9", "eligible_patient_pool_band": "1-49",
+            "staffing_readiness": "ready", "approval_state": "approved", "competing_trial_load": 0,
+        }
+        for i, (exposure, site_type, outcome) in enumerate([
+            (early, "academic_medical_centre", 0), (later, "academic_medical_centre", 1),
+            (early, "network_affiliated", 0), (later, "independent_or_part_time", 1),
+            (early, "unknown", 0), (later, "unknown", 1),
+        ])
+    ])
+    cohort, report = comparable_cohort(records, design)
+    assert cohort["unit_id"].tolist() == ["0", "1"]
+    assert report["exclusions"] == {"no_comparable_exposure_in_stratum": 2, "unclassified_site_type": 2}
