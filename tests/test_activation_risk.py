@@ -3,7 +3,7 @@ from decimal import Decimal
 import numpy as np
 import pandas as pd
 
-from py.activation_risk import benchmark_opening_groups, screen_sites, simulate_recruitment
+from py.activation_risk import benchmark_opening_groups, screen_sites, shortlist_sites, simulate_recruitment
 from py.trial_planning import TrialAssumptions
 
 
@@ -58,6 +58,26 @@ def test_ongoing_local_followup_and_unknown_study_status_exclude_named_facilitie
     assert sites.loc["followup", "ongoing_studies"] == "followup"
     assert sites.loc["uncertain", "unresolved_studies"] == "uncertain"
     assert sites.loc["staleclosed", "unresolved_studies"] == "staleclosed"
+
+
+def test_shortlist_uses_distinct_recent_completed_trials_and_omits_flagged_sites():
+    history = [(f"NCT{i:08d}", site, 2024, "COMPLETED", None)
+               for site, count in [("Busy", 5), ("Experienced", 4), ("Hospital B", 3),
+                                   ("Hospital C", 2), ("Hospital D", 1)]
+               for i in range(count)]
+    history += [history[5], ("NCT00000020", "Busy", 2020, "RECRUITING", "RECRUITING"),
+                ("NCT00000021", "Experienced", 2020, "COMPLETED", "COMPLETED"),
+                ("NCT00000022", "New", 2024, "TERMINATED", None)]
+    rows = pd.DataFrame(history, columns=["nct_id", "facility", "year", "overall_status", "location_status"])
+    rows = rows.assign(cause_code="A", country_iso3="FRA", facility_key=rows["facility"], anonymised=False)
+    rows.loc[5, "location_status"] = "COMPLETED"
+
+    sites = shortlist_sites(screen_sites(rows, "A", 2024, 2024).facilities, {"FRA"})
+
+    assert sites["facility"].tolist() == ["Experienced", "Hospital B", "Hospital C"]
+    assert sites["completed_trials"].tolist() == [4, 3, 2]
+    assert sites.iloc[0]["confirmed_local_completions"] == 1
+    assert pd.isna(sites.iloc[1]["confirmed_local_completions"])
 
 
 def test_recruitment_simulation_quantifies_timing_and_budget_risk():

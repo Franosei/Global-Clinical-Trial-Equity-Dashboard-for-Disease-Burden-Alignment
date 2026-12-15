@@ -29,7 +29,7 @@ from py.analytics import (
     sites_to_parity,
     theil_index,
 )
-from py.activation_risk import benchmark_opening_groups, screen_sites, simulate_recruitment
+from py.activation_risk import benchmark_opening_groups, screen_sites, shortlist_sites, simulate_recruitment
 from py.approved_allocation import allocate_protocol, read_approved_plans, usd_cents
 from py.causal_design import causal_designs
 from py.ctgov import MATCHER_VERSION, facility_key
@@ -1572,35 +1572,39 @@ def _country_activation_comparison(plan, names, facilities):
         "Median days to half open": evidence[row.country_iso3]["days"][1],
         "Median days to full opening": evidence[row.country_iso3]["days"][3],
     } for row in matches.itertuples()]).sort_values("Median days to full opening")
-    details = pd.DataFrame({
-        "Country": facilities["country_iso3"].map(names).fillna(facilities["country_iso3"]),
-        "Facility": facilities["facility"],
-        "City": facilities["city"],
-        "Prior listing (NCT ID)": facilities["prior_listing"],
-    }).sort_values(["Country", "Facility", "City"])
-    passed = details.loc[facilities["passes_screen"]]
-    flagged = details.loc[~facilities["passes_screen"]].assign(**{
-        "Existing protocol (NCT ID)": facilities["existing_protocol"],
-        "Ongoing same-disease studies (NCT IDs)": facilities["ongoing_studies"],
-        "Unresolved study status (NCT IDs)": facilities["unresolved_studies"],
-    })
     return html.Details([
         html.Summary("Compare historical opening times in candidate countries"),
-        html.P("Times are measured from a country's first site opening in the 2024 commercial phase II–III benchmark. "
-               "The named facilities below come from ClinicalTrials.gov listings.",
+        html.P("Times are measured from a country's first site opening in the 2024 commercial phase II–III benchmark.",
                className="workflow-hint"),
         _scenario_table(comparison),
         html.A("ABPI activation benchmarks, appendix 3", href=activation["source"]),
-        html.H3("Named facilities passing the registry screen"),
-        html.P("The saved registry records show no ongoing same-disease study or unresolved status at these facilities. "
-               "Confirm current study commitments with each facility before selection.", className="workflow-hint"),
-        _scenario_table(passed, filter_action="native") if not passed.empty else
-        html.P("No named facility passed the registry screen in these countries."),
-        html.Details([
-            html.Summary("Flagged facilities and study IDs"),
-            _scenario_table(flagged, filter_action="native"),
-        ], className="workflow-disclosure") if not flagged.empty else None,
     ], className="workflow-disclosure")
+
+
+def _site_shortlist(plan, names, facilities, coverage_note):
+    planned = plan.loc[plan["sites"].gt(0), "country_iso3"]
+    benchmark_countries = PLANNING_BENCHMARKS["activation"]["countries"]
+    sites = shortlist_sites(facilities, set(planned) | set(benchmark_countries))
+    if sites.empty:
+        return [html.P("No facility with completed trial experience passed the registry screen for this selection.",
+                       role="status")]
+    sites = sites.assign(in_plan=sites["country_iso3"].isin(planned))
+    sites = sites.sort_values("in_plan", ascending=False, kind="stable")
+    table = pd.DataFrame({
+        "Country": sites["country_iso3"].map(names).fillna(sites["country_iso3"]),
+        "Facility": sites["facility"],
+        "City": sites["city"],
+        "Completed trials listing site": sites["completed_trials"],
+    })
+    if sites["confirmed_local_completions"].notna().any():
+        table["Reported completions at site"] = sites["confirmed_local_completions"]
+    return [
+        html.P("Up to three facilities per country that passed the registry screen, ranked by experience "
+               "in completed trials for this disease."),
+        _scenario_table(table, filter_action="native"),
+        html.P(f"{coverage_note} Confirm site availability and recruitment capacity before selecting a facility.",
+               className="workflow-hint"),
+    ]
 
 
 def _planner_chart(figure, height, x_title):
@@ -1750,35 +1754,6 @@ def _recruitment_scenarios(assumptions, cause, sites_by_country, use_benchmark):
     ], className="workflow-card plan-shortlist")
 
 
-def _site_pool_figure(view, keep):
-    top = view.sort_values(["Planned participants", "Candidate pool"], ascending=[False, False]).head(8).iloc[::-1]
-    if top.empty:
-        return None
-    all_sites = top["Candidate pool"]
-    usable = top[keep]
-    prudent = top["Sites passing registry screen"]
-    figure = _base_figure()
-    segment_x = [item for pair in zip(prudent, all_sites) for item in (*pair, None)]
-    segment_y = [item for country in top["Country"] for item in (country, country, None)]
-    figure.add_trace(go.Scatter(x=segment_x, y=segment_y, mode="lines", line=dict(color=RULE, width=3),
-                                hoverinfo="skip", showlegend=False))
-    series = [
-        ("All candidates", all_sites, INK2, "circle-open"),
-        ("After screen", usable, PRUSSIAN, "circle"),
-    ]
-    if not np.array_equal(usable, prudent):
-        series.append(("Strict registry screen", prudent, PLUM, "diamond-open"))
-    for label, values, colour, symbol in series:
-        figure.add_trace(go.Scatter(
-            x=values, y=top["Country"], mode="markers", name=label,
-            marker=dict(color=colour, size=13 if symbol == "circle-open" else 9, symbol=symbol, line=dict(width=2)),
-            hovertemplate="%{y}<br>%{x:,} candidate sites",
-        ))
-    figure.update_xaxes(rangemode="tozero")
-    figure.update_yaxes(showgrid=False)
-    return _planner_chart(figure, max(280, 160 + 28 * len(top)), "Candidate sites")
-
-
 @callback(
     Output("trial-plan-title", "children"), Output("trial-plan-result", "children"),
     Input("workspace-tabs", "value"), Input("cause", "value"), Input("years", "value"),
@@ -1855,9 +1830,6 @@ def render_trial_plan(tab, cause_code, years, target, months, rate, budget, star
         ], className="plan-result-facts"),
     ], className="workflow-card plan-result")
 
-    duplicate = int(pool["protocol_overlap"].sum())
-    competing = int(pool["ongoing_same_disease"].sum())
-    uncertain = int(pool["unresolved_same_disease"].sum())
     _, historical, _ = _planner_enrolment_evidence(cause_code, start, end, enrolment_stamp, classification_stamp)
     view = plan.set_index("country_iso3").join(pool)
     view = view[view["candidates"].gt(0)].copy()
@@ -1879,39 +1851,16 @@ def render_trial_plan(tab, cause_code, years, target, months, rate, budget, star
         ),
         "Estimated site cost (US$)": view["cost_cents"] / 100,
     }).sort_values(["Planned participants", "Candidate pool"], ascending=[False, False])
-    policy_note = None
-    if competing or uncertain:
-        other_pool = "without_duplicates" if exclude else "without_ongoing"
-        alternative = allocate_trial(baseline, pool[other_pool], assumptions)
-        action = "Keeping" if exclude else "Excluding"
-        policy_note = html.P(
-            f"{action} sites flagged for ongoing or unresolved same-disease trials would support "
-            f"{alternative['participants'].sum():,} "
-            f"participants across {alternative['sites'].sum():,} planned sites at the same budget. "
-            "This compares available site pools under the entered assumptions.",
-            className="workflow-hint",
-        )
-    duplicate_status = (
-        f"{duplicate:,} candidate sites already list the same ongoing protocol and were excluded."
-        if protocol and screened.protocol_seen else
-        "The supplied protocol was absent from the saved facility snapshot."
-        if protocol else "Enter your protocol’s ID to screen for existing sites in that protocol."
-    )
     coverage_note = f"Site-level statuses come from the {facility_date[:10]} facility snapshot." if facility_date else (
         "The date of site-level status coverage for this disease is unavailable."
     )
     if study_date:
         coverage_note += f" Study-level status was cross-checked against the {study_date[:10]} enrolment snapshot."
     shortlist = html.Section([
-        html.H2("Where can you activate new sites?"),
-        html.P(duplicate_status, role="status"),
-        html.P(f"{competing:,} candidates list another ongoing trial in this disease. "
-               f"{uncertain:,} additional candidates have unresolved same-disease trial status."),
-        policy_note,
-        _site_pool_figure(table, "Eligible under screen"),
-        html.P(f"{coverage_note} Confirm patient eligibility overlap and local capacity "
-               "with sites. Participant shares use only country totals that reconcile to the reported study total.",
-               className="workflow-hint"),
+        html.H2("Sites to contact"),
+        html.P("The supplied protocol was absent from the saved facility snapshot.", role="status")
+        if protocol and not screened.protocol_seen else None,
+        *_site_shortlist(plan, names, screened.facilities, coverage_note),
         html.Details([
             html.Summary("Check patient access and site readiness"),
             html.Ul([

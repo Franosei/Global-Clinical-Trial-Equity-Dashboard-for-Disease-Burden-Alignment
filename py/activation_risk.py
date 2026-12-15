@@ -37,8 +37,7 @@ def screen_sites(facilities, cause, start, end, protocol="", newer_study_statuse
     recent = same_disease.loc[same_disease["year"].between(start, end)]
     eligible = (recent.loc[~recent["latest_study_status"].isin({"WITHDRAWN"})]
                 .sort_values(["year", "nct_id"], ascending=False)
-                .drop_duplicates(keys).reindex(columns=[*keys, "facility", "city", "nct_id"])
-                .rename(columns={"nct_id": "prior_listing"}).set_index(keys))
+                .drop_duplicates(keys).reindex(columns=[*keys, "facility", "city"]).set_index(keys))
 
     possible = same_disease.loc[~same_disease["latest_study_status"].isin(CLOSED)]
     local_ongoing = possible["location_status"].isin(ONGOING)
@@ -71,11 +70,9 @@ def screen_sites(facilities, cause, start, end, protocol="", newer_study_statuse
 
     completed = recent.loc[recent["latest_study_status"].eq("COMPLETED")
                            & ~recent["location_status"].isin({"TERMINATED", "WITHDRAWN"})]
-    completed = completed.sort_values(["year", "nct_id"], ascending=False)
     completed_groups = completed.groupby(keys, observed=True)
     eligible["completed_trials"] = completed_groups["nct_id"].nunique().reindex(eligible.index, fill_value=0)
-    eligible["completed_listing"] = completed_groups["nct_id"].first().reindex(eligible.index)
-    eligible["completed_listing_year"] = completed_groups["year"].first().reindex(eligible.index).astype("Int64")
+    eligible["completed_listing_year"] = completed_groups["year"].max().reindex(eligible.index).astype("Int64")
     local_completions = completed.loc[completed["location_status"].eq("COMPLETED")]
     eligible["confirmed_local_completions"] = (
         local_completions.groupby(keys, observed=True)["nct_id"].nunique().reindex(eligible.index).astype("Int64")
@@ -85,8 +82,9 @@ def screen_sites(facilities, cause, start, end, protocol="", newer_study_statuse
 
 def shortlist_sites(facilities: pd.DataFrame, countries, limit_per_country: int = 3) -> pd.DataFrame:
     """Rank screened facilities by distinct completed trials in the selected window."""
+    named = facilities["facility"].astype("string").str.strip().fillna("").ne("")
     candidates = facilities.loc[facilities["country_iso3"].isin(countries) & facilities["passes_screen"]
-                                & facilities["completed_trials"].gt(0) & facilities["facility"].notna()]
+                                & facilities["completed_trials"].gt(0) & named]
     return (candidates.sort_values(
         ["country_iso3", "completed_trials", "completed_listing_year", "facility", "facility_key"],
         ascending=[True, False, False, True, True],
