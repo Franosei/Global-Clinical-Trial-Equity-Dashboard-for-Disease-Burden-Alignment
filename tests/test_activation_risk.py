@@ -21,21 +21,43 @@ def test_site_screen_distinguishes_exact_confirmed_and_unknown_matches():
         ("unclear", "A", 2026, "GBR", "competing", False, "RECRUITING", None),
         ("unclear", "A", 2026, "GBR", "unknown", False, "RECRUITING", None),
         ("closed", "A", 2026, "GBR", "closed", False, "RECRUITING", "RECRUITING"),
-        ("new", "A", 2026, "GBR", "newly recruiting", False, "NOT_YET_RECRUITING", "NOT_YET_RECRUITING"),
+        ("new", "A", 2017, "GBR", "newly recruiting", False, "NOT_YET_RECRUITING", "NOT_YET_RECRUITING"),
         ("elsewhere", "A", 2026, "CAN", "available", False, "RECRUITING", "RECRUITING"),
         ("different disease", "B", 2026, "GBR", "available", False, "RECRUITING", "RECRUITING"),
         ("hidden", "A", 2024, "GBR", "hidden", True, "RECRUITING", "RECRUITING"),
     ]
-    rows = pd.DataFrame(history + current, columns=columns)
+    rows = pd.DataFrame(history + current, columns=columns).assign(
+        facility=lambda frame: frame["facility_key"].str.title(), city="London",
+    )
     result = screen_sites(rows, "A", 2024, 2024, "our protocol", {"closed": "COMPLETED", "new": "RECRUITING"})
 
     assert result.protocol_seen
     assert result.countries.loc["GBR"].to_dict() == {
-        "protocol_overlap": 1, "competing": 1, "possible_overlap": 2,
-        "candidates": 6, "without_duplicates": 5, "without_competition": 4,
+        "protocol_overlap": 1, "ongoing_same_disease": 2, "unresolved_same_disease": 1,
+        "candidates": 6, "without_duplicates": 5, "without_ongoing": 2,
     }
+    sites = result.facilities.set_index("facility_key")
+    assert set(sites.loc[sites["passes_screen"], "facility"]) == {"Available", "Closed"}
+    assert sites.loc["unknown", "unresolved_studies"] == "unclear"
+    assert sites.loc["newly recruiting", "ongoing_studies"] == "new"
     assert not screen_sites(rows, "A", 2024, 2024, "absent").protocol_seen
     assert screen_sites(rows, "A", 2011, 2012).countries.empty
+
+
+def test_ongoing_local_followup_and_unknown_study_status_exclude_named_facilities():
+    rows = pd.DataFrame([
+        ("followup", "ACTIVE_NOT_RECRUITING", "ACTIVE_NOT_RECRUITING"),
+        ("uncertain", "UNKNOWN", None),
+        ("localclosed", "RECRUITING", "COMPLETED"),
+        ("staleclosed", "COMPLETED", "COMPLETED"),
+    ], columns=["nct_id", "overall_status", "location_status"])
+    rows = rows.assign(cause_code="A", year=2024, country_iso3="FRA", facility_key=rows["nct_id"], anonymised=False)
+    screen = screen_sites(rows, "A", 2024, 2024, newer_study_statuses={"staleclosed": "RECRUITING"})
+    sites = screen.facilities.set_index("facility_key")
+    assert set(sites.index[sites["passes_screen"]]) == {"localclosed"}
+    assert sites.loc["followup", "ongoing_studies"] == "followup"
+    assert sites.loc["uncertain", "unresolved_studies"] == "uncertain"
+    assert sites.loc["staleclosed", "unresolved_studies"] == "staleclosed"
 
 
 def test_recruitment_simulation_quantifies_timing_and_budget_risk():

@@ -11,16 +11,18 @@ from .trial_planning import TrialAssumptions
 
 RECRUITING = {"RECRUITING", "ENROLLING_BY_INVITATION"}
 ONGOING = RECRUITING | {"NOT_YET_RECRUITING", "ACTIVE_NOT_RECRUITING", "SUSPENDED"}
+CLOSED = {"COMPLETED", "TERMINATED", "WITHDRAWN"}
 
 
 @dataclass(frozen=True)
 class SiteScreen:
     countries: pd.DataFrame
     protocol_seen: bool
+    facilities: pd.DataFrame
 
 
 def screen_sites(facilities, cause, start, end, protocol="", newer_study_statuses=None):
-    """Check named candidates against current location statuses in the same snapshot."""
+    """Screen recently listed facilities against same-disease studies in all snapshot years."""
     named = facilities.loc[
         facilities["anonymised"].eq(False) & facilities["facility_key"].notna()
         & facilities["facility_key"].ne("") & facilities["country_iso3"].notna()
@@ -31,37 +33,64 @@ def screen_sites(facilities, cause, start, end, protocol="", newer_study_statuse
         current_status = named["nct_id"].map(newer_study_statuses).fillna(current_status)
     named = named.assign(latest_study_status=current_status)
     same_disease = named.loc[named["cause_code"].eq(cause)]
-    eligible = same_disease.loc[
-        same_disease["year"].between(start, end) & same_disease["latest_study_status"].ne("WITHDRAWN"),
-        ["country_iso3", "facility_key"],
-    ]
-    eligible = eligible.drop_duplicates()
-    matches = named[named["nct_id"].eq(protocol)]
-    recruiters = same_disease.loc[
-        same_disease["latest_study_status"].isin(RECRUITING) & same_disease["nct_id"].ne(protocol)
-    ]
+    keys = ["country_iso3", "facility_key"]
+    recent = same_disease.loc[same_disease["year"].between(start, end)]
+    eligible = (recent.loc[~recent["latest_study_status"].isin({"WITHDRAWN"})]
+                .sort_values(["year", "nct_id"], ascending=False)
+                .drop_duplicates(keys).reindex(columns=[*keys, "facility", "city", "nct_id"])
+                .rename(columns={"nct_id": "prior_listing"}).set_index(keys))
 
-    def keys(rows):
-        return pd.MultiIndex.from_frame(rows[["country_iso3", "facility_key"]].drop_duplicates())
+    possible = same_disease.loc[~same_disease["latest_study_status"].isin(CLOSED)]
+    local_ongoing = possible["location_status"].isin(ONGOING)
+    local_closed = possible["location_status"].isin(CLOSED)
+    reopened = (possible["overall_status"].isin(CLOSED) & possible["latest_study_status"].isin(ONGOING))
 
-    sites = keys(eligible)
-    competing = sites.isin(keys(recruiters[recruiters["location_status"].isin(RECRUITING)]))
-    pending_status = recruiters["location_status"].isna() | recruiters["location_status"].isin(["", "UNKNOWN"])
-    newly_recruiting = ~recruiters["overall_status"].isin(RECRUITING) & recruiters["location_status"].isin(
-        ["NOT_YET_RECRUITING", "ACTIVE_NOT_RECRUITING", "SUSPENDED"]
-    )
-    unconfirmed = sites.isin(keys(recruiters[pending_status | newly_recruiting]))
-    duplicate = sites.isin(keys(matches[matches["latest_study_status"].isin(ONGOING)]))
+    def trial_ids(rows):
+        matched = pd.MultiIndex.from_frame(rows[keys]).isin(eligible.index)
+        return rows.loc[matched].groupby(keys, observed=True)["nct_id"].agg(
+            lambda ids: ", ".join(sorted(set(ids)))
+        ).reindex(eligible.index, fill_value="")
+
+    own_protocol = named.loc[named["nct_id"].eq(protocol) & named["latest_study_status"].isin(ONGOING)]
+    eligible["existing_protocol"] = trial_ids(own_protocol)
+    eligible["ongoing_studies"] = trial_ids(possible.loc[local_ongoing & possible["nct_id"].ne(protocol)])
+    eligible["unresolved_studies"] = trial_ids(possible.loc[~local_ongoing & (~local_closed | reopened)])
+    duplicate = eligible["existing_protocol"].ne("")
+    ongoing = eligible["ongoing_studies"].ne("")
+    unresolved = eligible["unresolved_studies"].ne("")
     eligible = eligible.assign(
         protocol_overlap=duplicate,
-        competing=competing & ~duplicate,
-        possible_overlap=unconfirmed & ~duplicate & ~competing,
+        ongoing_same_disease=ongoing & ~duplicate,
+        unresolved_same_disease=unresolved & ~duplicate & ~ongoing,
+        passes_screen=~(duplicate | ongoing | unresolved),
         candidates=1,
     )
-    countries = eligible.groupby("country_iso3").sum(numeric_only=True)
+    countries = eligible.groupby(level="country_iso3", observed=True).sum(numeric_only=True)
     countries["without_duplicates"] = countries["candidates"] - countries["protocol_overlap"]
-    countries["without_competition"] = countries["without_duplicates"] - countries["competing"]
-    return SiteScreen(countries, bool(protocol and facilities["nct_id"].eq(protocol).any()))
+    countries["without_ongoing"] = countries.pop("passes_screen")
+
+    completed = recent.loc[recent["latest_study_status"].eq("COMPLETED")
+                           & ~recent["location_status"].isin({"TERMINATED", "WITHDRAWN"})]
+    completed = completed.sort_values(["year", "nct_id"], ascending=False)
+    completed_groups = completed.groupby(keys, observed=True)
+    eligible["completed_trials"] = completed_groups["nct_id"].nunique().reindex(eligible.index, fill_value=0)
+    eligible["completed_listing"] = completed_groups["nct_id"].first().reindex(eligible.index)
+    eligible["completed_listing_year"] = completed_groups["year"].first().reindex(eligible.index).astype("Int64")
+    local_completions = completed.loc[completed["location_status"].eq("COMPLETED")]
+    eligible["confirmed_local_completions"] = (
+        local_completions.groupby(keys, observed=True)["nct_id"].nunique().reindex(eligible.index).astype("Int64")
+    )
+    return SiteScreen(countries, bool(protocol and facilities["nct_id"].eq(protocol).any()), eligible.reset_index())
+
+
+def shortlist_sites(facilities: pd.DataFrame, countries, limit_per_country: int = 3) -> pd.DataFrame:
+    """Rank screened facilities by distinct completed trials in the selected window."""
+    candidates = facilities.loc[facilities["country_iso3"].isin(countries) & facilities["passes_screen"]
+                                & facilities["completed_trials"].gt(0) & facilities["facility"].notna()]
+    return (candidates.sort_values(
+        ["country_iso3", "completed_trials", "completed_listing_year", "facility", "facility_key"],
+        ascending=[True, False, False, True, True],
+    ).groupby("country_iso3", observed=True).head(limit_per_country))
 
 
 @dataclass(frozen=True)
