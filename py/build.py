@@ -25,15 +25,19 @@ GOLD_PATH = ROOT / "data" / "gold" / "country_interval_disease.parquet"
 STEPS = [
     ("global_health_sources", "Fetch and harmonise WHO disease burden"),
     ("ctgov", "Fetch ClinicalTrials.gov trial sites and facilities"),
+    ("ictrp", "Import WHO ICTRP registries (CTRI, ChiCTR) when an export is present"),
     ("resources", "Fetch World Bank price levels and infrastructure"),
     ("indices", "Compute dashboard-ready equity indices"),
     ("validation", "Validate scientific and planning data contracts"),
 ]
 
 
+STEP_ARGS = {"ictrp": ["--if-present"]}
+
+
 def run_step(module: str, description: str) -> None:
     print(f"\n=== [{module}] {description} ===")
-    subprocess.run([sys.executable, "-m", f"py.{module}"], check=True)
+    subprocess.run([sys.executable, "-m", f"py.{module}", *STEP_ARGS.get(module, [])], check=True)
 
 
 def publish_status() -> dict:

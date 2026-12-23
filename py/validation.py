@@ -19,6 +19,7 @@ import yaml
 from .causal_design import causal_designs
 from .global_health_sources import DISEASE_PATTERNS, GHE_CAUSES
 from .disease_validation import rules_sha256
+from .registries import ICTRP_PATH, describe_missing, large_countries_without_trials, load_trial_activity
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -127,7 +128,7 @@ def validate_snapshots() -> ValidationReport:
     if missing:
         return ValidationReport(pd.DataFrame(rows))
 
-    ct = pd.read_parquet(CT_PATH)
+    ct = load_trial_activity(CT_PATH, ICTRP_PATH)
     has_type = "study_type" in ct
     types = set(ct["study_type"].dropna().astype(str).str.upper()) if has_type else set()
     add("Interventional-only numerator", has_type and types == {"INTERVENTIONAL"},
@@ -138,9 +139,9 @@ def validate_snapshots() -> ValidationReport:
         f"Expected {len(expected_causes)} diseases; found {len(trial_causes)}")
     add("Non-negative trial activity", bool((pd.to_numeric(ct["trial_sites"], errors="coerce") >= 0).all()),
         f"Rows: {len(ct):,}")
-    trial_key = ["country_iso3", "year", "cause_code", "phase", "study_type"] if has_type else []
+    trial_key = ["registry", "country_iso3", "year", "cause_code", "phase", "study_type"] if has_type else []
     add("Unique trial aggregates", bool(trial_key) and not ct.duplicated(trial_key).any(),
-        "One row per country-year-disease-phase-study type")
+        "One row per registry-country-year-disease-phase-study type")
 
     facilities = pd.read_parquet(FACILITY_PATH, columns=["nct_id", "cause_code", "facility_key", "study_type"])
     facility_types = set(facilities["study_type"].dropna().astype(str).str.upper())
@@ -154,6 +155,12 @@ def validate_snapshots() -> ValidationReport:
     observed_codes = who.groupby("cause_code")["ghe_cause_code"].agg(lambda value: set(value.astype(str)))
     code_ok = all(observed_codes.get(cause, set()) == {code} for cause, code in expected_codes.items())
     add("WHO cause-code contract", code_ok, f"Verified {len(expected_codes)} disease mappings")
+    missing_large = large_countries_without_trials(ct, who)
+    registries = ", ".join(sorted(ct["registry"].unique()))
+    add("Large-country trial coverage", missing_large.empty,
+        f"Every populous country has trial activity ({registries})" if missing_large.empty else
+        f"Zero trials across all diseases and years: {describe_missing(missing_large)}. "
+        "Check the country crosswalk in py/geography.py and the registries covering these countries.")
     dalys = pd.to_numeric(who["dalys"], errors="coerce")
     add("Finite non-negative burden", bool(np.isfinite(dalys).all() and (dalys >= 0).all()),
         f"{who['country_iso3'].nunique()} countries; {who['year'].nunique()} estimate years")

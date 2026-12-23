@@ -42,6 +42,26 @@ Conditions are assigned to diseases using a curated list of terms for each disea
 
 A study can count towards more than one disease when its registered conditions genuinely match more than one. The matching rules are tested against real condition labels in `tests/test_matching.py`.
 
+### Indian and Chinese registries (WHO ICTRP)
+
+Many trials in India and China are registered only in the Clinical Trials Registry - India (CTRI) or the Chinese Clinical Trial Registry (ChiCTR). Both feed the [WHO International Clinical Trials Registry Platform](https://trialsearch.who.int/) (ICTRP), which this project imports. WHO offers no unattended bulk download, so an ICTRP export is a manual step:
+
+1. Export the CTRI and ChiCTR records from the ICTRP Search Portal as CSV (with column headers) or XML.
+2. Save the file in `data/raw/ictrp/`. That folder is not versioned.
+3. Run `py -m py.ictrp`, or `py -m py.ictrp --input <file>`, then `py -m py.indices` and `py -m py.validation`. The full build runs the import automatically whenever an export is present.
+
+The import counts ICTRP records alongside ClinicalTrials.gov using the same rules:
+
+- **Registries:** only the registers listed under `ictrp.source_registers` in `config/sources.yaml` are kept.
+- **No double counting:** any record that is itself a ClinicalTrials.gov record, or that names an NCT number among its identifiers, is dropped, because ClinicalTrials.gov already counts it.
+- **Same study rules:** only interventional, non-withdrawn records count, and diseases are matched with the same matcher, using the registered condition text.
+- **Year:** each record is dated by its enrolment start, or by its registration date when no start is given.
+- **Missing country:** a record that lists no country is assigned to its registry's home country.
+
+ICTRP records carry no facility list. They add country activity only, never facility capacity. `data/clean/ictrp_provenance.json` records the input file and the date WHO processed it, along with counts of the records kept and dropped by reason. The dashboard credits WHO ICTRP and shows that date, as WHO's terms of use require. Those terms also prohibit commercial use of ICTRP data.
+
+Some cross-registered trials do not cite their NCT number. ICTRP counts can therefore include a small number of studies that ClinicalTrials.gov also counts.
+
 ### Disease-matching validation
 
 Matcher unit tests protect known edge cases, but they do not measure performance. The repository therefore includes a separate blinded-review workflow. It draws both classifier-positive records and classifier-negative near-matches from the broad search frame in `config/disease_review_queries.yaml`, hides the classifier output from reviewers, and reports inverse-sampling-weighted precision and recall for each disease. The estimates apply to that published search frame; they are not claims about terminology that the frame itself could not retrieve.
@@ -353,12 +373,16 @@ The complete pipeline can be run with:
 py -m py.build
 ```
 
-The build performs four stages:
+The build performs these stages:
 
 1. Retrieve WHO Global Health Estimates burden data.
 2. Retrieve and classify ClinicalTrials.gov records, including facility detail.
-3. Retrieve World Bank price levels and infrastructure indicators.
-4. Construct the country, period and disease equity measures used by the dashboard.
+3. Import the WHO ICTRP export for CTRI and ChiCTR, when one is present in `data/raw/ictrp/`.
+4. Retrieve World Bank price levels and infrastructure indicators.
+5. Construct the country, period and disease equity measures used by the dashboard.
+6. Validate the snapshots.
+
+Every country with at least 20 million people (`coverage.large_country_min_population` in `config/sources.yaml`) must have some trial activity across all diseases and years. No country that size has genuinely hosted zero interventional studies, so a zero means a country label failed to map or a registry is missing. When this happens, the ClinicalTrials.gov extraction refuses to publish its snapshot, and validation fails with the affected countries listed.
 
 A full ClinicalTrials.gov rebuild can take some time because records returned by several disease synonyms must be retrieved and deduplicated.
 
@@ -378,6 +402,8 @@ A full ClinicalTrials.gov rebuild can take some time because records returned by
 | `py/analytics.py` | Equity measures and allocation simulation |
 | `py/forecasting.py` | Horizon-specific registry forecasts and rolling validation |
 | `py/live.py` | Atomic selected-disease refresh and provenance metadata |
+| `py/ictrp.py` | WHO ICTRP import for CTRI and ChiCTR, de-duplicated against ClinicalTrials.gov |
+| `py/registries.py` | Combined registry activity and the large-country coverage check |
 | `py/validation.py` | Fail-closed analytical contracts and data-limitation warnings |
 | `py/disease_validation.py` | Blinded disease-matcher sampling, scoring and reporting |
 | `tests/` | Analytical unit tests |

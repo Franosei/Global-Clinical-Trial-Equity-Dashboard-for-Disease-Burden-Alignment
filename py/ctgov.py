@@ -30,6 +30,7 @@ import re
 from collections import Counter
 import yaml
 import sys
+import time
 
 import pandas as pd
 import requests
@@ -39,9 +40,11 @@ from requests.adapters import HTTPAdapter, Retry
 try:
     from .global_health_sources import DISEASE_PATTERNS, EXCLUDE_STUDY_IF, EXCLUDED_PHRASES, norm_text
     from .geography import country_code as country_to_iso3
+    from .registries import describe_missing, large_countries_without_trials
 except ImportError:  # Supports direct execution: python py/ctgov.py
     from global_health_sources import DISEASE_PATTERNS, EXCLUDE_STUDY_IF, EXCLUDED_PHRASES, norm_text
     from geography import country_code as country_to_iso3
+    from registries import describe_missing, large_countries_without_trials
 
 # Paths & Config ------------------------
 
@@ -51,6 +54,7 @@ DATA_DIR = REPO_ROOT / "data"
 CLEAN_DIR = DATA_DIR / "clean"
 OUT_PARQUET = CLEAN_DIR / "ctgov_sites.parquet"
 OUT_FACILITIES = CLEAN_DIR / "ctgov_facilities.parquet"
+WHO_PATH = CLEAN_DIR / "who_daly_selected.parquet"
 
 # Only the modules the extraction reads. Requesting a subset keeps pages small;
 # the condition modules are the same ones used for disease matching.
@@ -109,10 +113,24 @@ def session_with_retries(total: int = RETRY_TOTAL, backoff: float = RETRY_BACKOF
 
 SESSION = session_with_retries()
 
+_TRANSIENT = (requests.exceptions.ConnectionError, requests.exceptions.ChunkedEncodingError,
+              requests.exceptions.Timeout)
+
+
 def http_get_json(url: str, params: dict) -> dict:
-    r = SESSION.get(url, params=params, timeout=180)
-    r.raise_for_status()
-    return r.json()
+    # The adapter retries connection setup and 5xx responses, but a connection
+    # reset while the body streams surfaces here instead. A full rebuild pages
+    # through tens of thousands of records, so those resets must be retried too.
+    for attempt in range(RETRY_TOTAL + 1):
+        try:
+            r = SESSION.get(url, params=params, timeout=180)
+            r.raise_for_status()
+            return r.json()
+        except _TRANSIENT:
+            if attempt == RETRY_TOTAL:
+                raise
+            time.sleep(RETRY_BACKOFF * 2 ** attempt * 4)
+    raise AssertionError("unreachable")
 
 
 def get_api_version() -> dict:
@@ -615,6 +633,15 @@ def pull_ctgov_sites(cause_codes: Optional[Iterable[str]] = None) -> pd.DataFram
     agg["registry_data_timestamp"] = upstream.get("dataTimestamp")
     agg["classifier_version"] = MATCHER_VERSION
     agg["withdrawn_excluded"] = True
+
+    # A populous country with no activity at all means a country label failed
+    # to map. Refuse to replace the published snapshot with that result.
+    if selected == set(DISEASE_PATTERNS) and WHO_PATH.exists():
+        missing = large_countries_without_trials(agg, pd.read_parquet(WHO_PATH))
+        if not missing.empty:
+            raise RuntimeError(
+                f"Populous countries have zero trials: {describe_missing(missing)}. "
+                f"Unmapped labels: {dict(unmapped.most_common(15))}. No snapshot was published.")
 
     _publish_facilities(pd.concat(facility_frames, ignore_index=True), selected)
 

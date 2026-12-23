@@ -43,6 +43,7 @@ import pycountry
 
 from .ctgov import _atomic_write_parquet
 from .global_health_sources import DISEASE_PATTERNS
+from .registries import load_trial_activity
 
 VALID_COUNTRY_ISO3 = frozenset(country.alpha_3 for country in pycountry.countries)
 REQUIRED_STUDY_TYPE = "INTERVENTIONAL"
@@ -57,6 +58,8 @@ GOLD_DIR  = DATA_DIR / "gold"
 
 IN_WHO    = CLEAN_DIR / "who_daly_selected.parquet"
 IN_CT     = CLEAN_DIR / "ctgov_sites.parquet"
+# Optional WHO ICTRP activity (CTRI, ChiCTR), already de-duplicated against CT.gov.
+IN_ICTRP  = CLEAN_DIR / "ictrp_sites.parquet"
 OUT_GOLD  = GOLD_DIR  / "country_interval_disease.parquet"
 
 # ------------------------ Utils ------------------------
@@ -207,7 +210,7 @@ def run_indices() -> pd.DataFrame:
         raise FileNotFoundError(f"Missing CT.gov input: {IN_CT}")
 
     who = pd.read_parquet(IN_WHO)
-    ct  = pd.read_parquet(IN_CT)
+    ct  = load_trial_activity(IN_CT, IN_ICTRP)
 
     if "study_type" not in ct.columns:
         raise RuntimeError(

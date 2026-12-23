@@ -12,6 +12,7 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from decimal import Decimal
 from functools import lru_cache
+import json
 import os
 from pathlib import Path
 import re
@@ -40,6 +41,7 @@ from py.forecasting import MODELS, project_activity, registry_predictors
 from py.global_health_sources import DISEASE_GROUPS, DISEASE_PATTERNS
 from py.indices import MIN_EXPECTED_PLACEMENTS, scope_for_years
 from py.live import read_status, refresh
+from py.registries import ICTRP_PATH, load_trial_activity
 from py.methods import display_math, sections as methods_sections
 from py.trial_evidence import (
     DIMENSIONS, STOPPED, comparable_demographics, evidence_snapshot, reconciled_review_sites, reviewed_evidence,
@@ -54,6 +56,7 @@ CT_PATH = ROOT / "data" / "clean" / "ctgov_sites.parquet"
 WHO_PATH = ROOT / "data" / "clean" / "who_daly_selected.parquet"
 FACILITIES_PATH = ROOT / "data" / "clean" / "ctgov_facilities.parquet"
 RESOURCES_PATH = ROOT / "data" / "clean" / "country_resources.parquet"
+ICTRP_PROVENANCE_PATH = ROOT / "data" / "clean" / "ictrp_provenance.json"
 CFG = yaml.safe_load((ROOT / "config" / "sources.yaml").read_text(encoding="utf-8"))
 PLANNING_BENCHMARKS = yaml.safe_load((ROOT / "config" / "planning_benchmarks.yaml").read_text(encoding="utf-8"))
 TUFTS_SITE_LANDSCAPE_URL = PLANNING_BENCHMARKS["site_landscape"]["source"]
@@ -100,7 +103,7 @@ SENTENCE_NAMES = {
 }
 
 def _snapshot_token() -> str:
-    paths = (GOLD_PATH, CT_PATH, WHO_PATH, FACILITIES_PATH, RESOURCES_PATH)
+    paths = (GOLD_PATH, CT_PATH, ICTRP_PATH, WHO_PATH, FACILITIES_PATH, RESOURCES_PATH)
     stamps = [path.stat().st_mtime_ns for path in paths if path.exists()]
     return str(max(stamps, default=0))
 
@@ -109,7 +112,7 @@ def _snapshot_token() -> str:
 def _annual_cached(_token: str) -> pd.DataFrame:
     if not CT_PATH.exists():
         return pd.DataFrame(columns=["country_iso3", "year", "cause_code", "trial_sites"])
-    frame = pd.read_parquet(CT_PATH)
+    frame = load_trial_activity(CT_PATH, ICTRP_PATH)
     if "study_type" not in frame:
         raise RuntimeError("The trial snapshot is legacy/unfiltered. Run `python -m py.ctgov` before planning.")
     study_type = frame["study_type"].astype(str).str.upper()
@@ -136,7 +139,7 @@ def _years_label(start: int, end: int) -> str:
 @lru_cache(maxsize=128)
 def _registry_provenance(token, cause):
     annual = _annual_cached(token)
-    rows = annual[annual["cause_code"].eq(cause)]
+    rows = annual[annual["cause_code"].eq(cause) & annual["registry"].eq("ClinicalTrials.gov")]
     versions = rows.get("registry_data_timestamp", pd.Series(dtype=str)).dropna().unique()
     status = read_status()
     date = str(versions[0]) if len(versions) == 1 else None
@@ -145,6 +148,20 @@ def _registry_provenance(token, cause):
     version = rows.get("classifier_version", pd.Series(dtype=str))
     current = bool(len(version) and version.eq(MATCHER_VERSION).all())
     return date, current
+
+
+def _ictrp_provenance():
+    """WHO ICTRP import details; WHO's terms ask for attribution and its processing date."""
+    if not ICTRP_PATH.exists() or not ICTRP_PROVENANCE_PATH.exists():
+        return None
+    try:
+        details = json.loads(ICTRP_PROVENANCE_PATH.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    registers = ", ".join(details.get("source_registers") or {})
+    return html.Div([html.B("Additional registries"), html.Span(f"WHO ICTRP: {registers}"),
+                     html.Small(f"Processed by WHO ICTRP: {details.get('who_processing_date') or 'not recorded'}. "
+                                "Records also on ClinicalTrials.gov are excluded; no facility detail.")])
 
 
 def _disease_quality(token, cause):
@@ -1049,7 +1066,8 @@ app.layout = html.Div(
         ]),
         html.Footer([
             html.Span("Trial planning and research evidence"),
-            html.Span("Sources: ClinicalTrials.gov · WHO Global Health Estimates · World Bank ICP and WDI"),
+            html.Span("Sources: ClinicalTrials.gov" + (" · WHO ICTRP" if ICTRP_PATH.exists() else "")
+                      + " · WHO Global Health Estimates · World Bank ICP and WDI"),
         ], className="colophon"),
     ],
     className="atlas",
@@ -1366,6 +1384,7 @@ def render_dashboard(cause_code: str, years: list[int], extra_sites: int, strate
         html.Div([html.B("Clinical trial activity"), html.Span("ClinicalTrials.gov API v2"), html.Small(f"Upstream dataset: {ct_timestamp or 'not recorded'}")]),
         html.Div([html.B("Results and recruitment evidence"),
                   html.Small(f"Separate registry freeze: {evidence_snapshot().get('source_timestamp') or 'unavailable'}")]),
+        *([ictrp] if (ictrp := _ictrp_provenance()) else []),
         _classifier_review_provenance(cause_code),
         html.Div([html.B("Disease burden"), html.Span("WHO Global Health Estimates 2023, DALYs by country"), html.Small(f"Absolute DALYs per year; {_years_label(start, end)} uses estimate year(s) {selected['burden_years'].iloc[0]}")]),
         html.Div([html.B("Country economic context"), html.Span("World Bank ICP 2021 and World Development Indicators"),

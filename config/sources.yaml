@@ -42,6 +42,23 @@ ctgov:
   include_removed_countries: true
   site_fields: ["locations", "overallStatus", "phase", "sponsors"]
 
+# WHO ICTRP adds primary registries that ClinicalTrials.gov misses. WHO has no
+# unattended bulk download: export records from https://trialsearch.who.int/
+# into data/raw/ictrp/ and run python -m py.ictrp. Each register maps to the
+# home country used when a record lists no country. Records that name an NCT
+# number are dropped as already counted. Widening this list (for example to
+# EU-CTR or ISRCTN) raises the risk of counting the same study twice.
+ictrp:
+  source_registers:
+    CTRI: IND
+    ChiCTR: CHN
+
+# A country at least this populous with zero trial activity across every
+# disease and year fails the build: it signals an unmapped country label or a
+# missing registry, not a real absence of research.
+coverage:
+  large_country_min_population: 20000000
+
 # Manual validation is deliberately separate from matcher unit tests. Set this
 # true only after an independent reviewer has completed the blinded sample and
 # the generated disease-matching report has been checked and approved.

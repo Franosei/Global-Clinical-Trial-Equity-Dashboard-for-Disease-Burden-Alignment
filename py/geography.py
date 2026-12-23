@@ -14,6 +14,10 @@ ALIASES = {
     "cote d'ivoire": "CIV", "democratic republic of the congo": "COD", "the gambia": "GMB",
     "burma": "MMR", "palestinian territories": "PSE", "brunei": "BRN",
     "french southern and antarctic lands": "ATF", "holy see": "VAT",
+    "curacao": "CUW", "aland islands": "ALA", "micronesia": "FSM", "saint martin": "MAF",
+    "bonaire, saint eustatius and saba": "BES",
+    # Defunct states (Serbia and Montenegro, Yugoslavia, Netherlands Antilles)
+    # and the ambiguous "Virgin Islands" have no single current code and stay unmapped.
 }
 
 
