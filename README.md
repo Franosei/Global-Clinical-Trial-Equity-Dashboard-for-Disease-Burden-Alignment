@@ -52,13 +52,21 @@ All trial activity comes from ClinicalTrials.gov. Many trials are registered onl
 - the Pan African Clinical Trials Registry (PACTR);
 - the EU Clinical Trials Register and CTIS.
 
-Those trials are missing from the registry data. Counted alone, trial activity would be underestimated for countries in Africa, Asia, Europe and elsewhere outside the United States, so the dashboard would overestimate how far those countries fall short of their share of disease burden. The undercount is likely largest in countries with a strong national registry, such as India and China. For trials starting between 2021 and 2025, the dashboard therefore adds an estimate of the missing trials, described below. Other years count registry records only, and the dashboard says so. Treat a low Equity Ratio as a prompt to check local registries, not as proof that few trials take place there.
+Those trials are missing from the registry data. Counted alone, trial activity would be underestimated for countries in Africa, Asia, Europe and elsewhere outside the United States, so the dashboard would overestimate how far those countries fall short of their share of disease burden. The undercount is likely largest in countries with a strong national registry, such as India and China. For trials starting between 2021 and 2025, the dashboard can add an estimate of the missing trials, described below. Treat a low Equity Ratio as a prompt to check local registries, not as proof that few trials take place there.
 
 #### Estimated trials in other registries
 
 `py/registry_gap.py` estimates how many trials starting between 2021 and 2025 are missing, country by country, and how the comparison changes when they are added.
 
-**The estimate changes the dashboard's decisions.** Each country's middle estimate is added to its 2021–2025 counts, spread evenly across those years, and is labelled *Other registries (estimated)*. It flows through to:
+The **Data view** control in the top bar offers three views:
+
+| View | Counts | Purpose |
+|---|---|---|
+| **Observed** (default) | Registry records only | Reproducible baseline |
+| **Coverage-adjusted** | Registry records plus the middle estimate of trials registered elsewhere | Exploratory prioritisation |
+| **Uncertainty** | As coverage-adjusted, with the estimate's 90% ranges | Whether conclusions remain robust |
+
+In the coverage-adjusted and uncertainty views, each country's middle estimate is added to its 2021–2025 counts. It is spread evenly across those years and labelled *Other registries (estimated)*. Other years count registry records only, and the headline says so. The chosen view flows through to:
 
 - the headline figures;
 - the map, the largest gaps, the scatter and the equity bands;
@@ -67,7 +75,9 @@ Those trials are missing from the registry data. Counted alone, trial activity w
 - the methods example;
 - the trial planner's country priorities and the approved-protocol allocation.
 
-Some parts still use registry records only:
+In the uncertainty view, the map no longer shows equity ratios. Instead it groups countries as under-represented in at least 95% of simulations, uncertain, or at or above parity in at least 95%. The alignment figure shows its 90% range, and the headline says how many under-represented countries remain so.
+
+Some parts use registry records in every view:
 
 - **Facility shortlists and site screening,** because other registries do not list facilities in a comparable form.
 - **The activity forecast,** because adding trials to 2021–2025 alone would look like growth.
@@ -114,7 +124,7 @@ Validation warns while any figure lacks a source. These still lack one:
 
 The dashboard works one disease at a time. Each country's missing trials are therefore split across diseases in proportion to that country's own disease mix on ClinicalTrials.gov. The mix is shrunk towards the global mix by 10 pseudo-trials, so a country with few or no trials receives a plausible mix. Burden comes from the same WHO estimates. Per-disease placements and the countries compared match the dashboard's own 2021–2025 figures, so "today" values equal the dashboard's.
 
-Decisions use the middle estimate. The Overview chapter's **Trials registered elsewhere** panel shows the uncertainty around it for the selected disease:
+Whatever the view, the Overview chapter's **Trials registered elsewhere** panel compares observed and adjusted figures for the selected disease:
 
 - the equity ratio today and with other registries, for the fifteen highest-burden countries;
 - the estimated number of missing placements and the adjusted alignment score;

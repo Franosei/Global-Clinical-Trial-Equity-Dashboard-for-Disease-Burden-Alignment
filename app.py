@@ -74,6 +74,13 @@ PLANNER = CFG.get("planner", {})
 FIRST_YEAR = int(CFG.get("years", {}).get("start", 2000))
 # Default view: the five most recent complete years.
 DEFAULT_YEARS = [CURRENT_YEAR - 5, CURRENT_YEAR - 1]
+# Three views of trial activity: registry records as published (the reproducible baseline), the same plus the
+# middle estimate of trials registered elsewhere (exploratory prioritisation), and that estimate's uncertainty
+# (whether conclusions hold across simulations).
+OBSERVED, ADJUSTED, UNCERTAINTY = "Observed", "Coverage-adjusted", "Uncertainty"
+DATA_VIEWS = (OBSERVED, ADJUSTED, UNCERTAINTY)
+DEFAULT_VIEW = OBSERVED
+ROBUST = 0.95
 
 # Teal for the reference scenario and rust or plum for decision risks.
 PAPER = "#F4F1EA"
@@ -350,14 +357,20 @@ def _enrolment_cohort_date(snapshot):
     return stamp[:10] if stamp else "unrecorded"
 
 
+def _view_annual(token: str, view: str) -> pd.DataFrame:
+    """Observed registry records, or registry records plus the estimate of trials registered elsewhere."""
+    return _registry_annual_cached(token) if view == OBSERVED else _annual_cached(token)
+
+
 @lru_cache(maxsize=96)
-def _country_scope(token: str, cause_code: str, start: int, end: int) -> pd.DataFrame:
-    return scope_for_years(_annual_cached(token), _who_cached(token), cause_code, start, end)
+def _country_scope(token: str, cause_code: str, start: int, end: int, view: str = DEFAULT_VIEW) -> pd.DataFrame:
+    return scope_for_years(_view_annual(token, view), _who_cached(token), cause_code, start, end)
 
 
-def _scope(token: str, cause_code: str, start: int, end: int) -> tuple[pd.DataFrame, pd.DataFrame]:
+def _scope(token: str, cause_code: str, start: int, end: int,
+           view: str = DEFAULT_VIEW) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Return isolated copies because dashboard renderers add presentation fields."""
-    scope = _country_scope(token, cause_code, start, end).copy()
+    scope = _country_scope(token, cause_code, start, end, view if view in DATA_VIEWS else DEFAULT_VIEW).copy()
     if scope.empty:
         raise ValueError("No data are available for the selected scope")
     selected = scope[scope["burden_dalys"].fillna(0) > 0].copy()
@@ -1136,7 +1149,7 @@ def exploration_tabs() -> dcc.Tabs:
                 figure_block(4, "Countries by equity band", "Count of countries in each band of the equity ratio, from critical (under half their fair share) to high (over double).", "er-distribution"),
             ], className="spread spread-1-1"),
             html.Div([
-                figure_block(None, "Trials registered elsewhere", "The fifteen highest-burden countries. Grey counts ClinicalTrials.gov only. Teal adds trials estimated to be registered only in other registries, with the 90% range as a band; the dashboard's figures use the middle estimate. The dotted line marks parity.", "registry-gap-chart", "Equity ratio (log scale)"),
+                figure_block(None, "Trials registered elsewhere", "The fifteen highest-burden countries. Grey counts ClinicalTrials.gov only. Teal adds trials estimated to be registered only in other registries, with the 90% range as a band. The Coverage-adjusted view uses the middle estimate. The dotted line marks parity.", "registry-gap-chart", "Equity ratio (log scale)"),
                 html.Aside([html.Div("Estimate, 2021 to 2025", className="aside-title"),
                             html.Div(id="registry-gap-readout", className="narrative")], className="aside"),
             ], className="spread spread-2-1"),
@@ -1205,6 +1218,15 @@ app.layout = html.Div(
                                 marks=year_marks, allowCross=False, pushable=0, updatemode="mouseup",
                                 tooltip={"placement": "bottom", "always_visible": False}, className="year-slider"),
             ], className="bar-field bar-years"),
+            html.Div([
+                html.Span("Data view", className="bar-label"),
+                dcc.RadioItems(id="data-view", options=[{"label": view, "value": view} for view in DATA_VIEWS],
+                               value=DEFAULT_VIEW, inline=True, className="choice view-choice"),
+            ], className="bar-field bar-view",
+               title="Observed: registry records only, the reproducible baseline. Coverage-adjusted: adds an "
+                     "estimate of trials registered only in other registries, 2021 to 2025, for exploratory "
+                     "prioritisation. Uncertainty: shows whether each country's gap holds across the estimate's "
+                     "simulations."),
             html.Div([
                 html.Span(id="freshness-badge", className="freshness-badge"),
                 html.Span(id="last-updated", className="bar-updated"),
@@ -1339,11 +1361,12 @@ def refresh_or_poll(_ticks: int, clicks: int, cause_code: str):
     Input("years", "value"),
     Input("cause", "value"),
     Input("snapshot-token", "data"),
+    Input("data-view", "value"),
 )
-def describe_years(years: list[int], cause_code: str, token: str):
+def describe_years(years: list[int], cause_code: str, token: str, view: str = DEFAULT_VIEW):
     start, end = int(years[0]), int(years[1])
     span = end - start + 1
-    _, selected = _scope(token, cause_code, start, end)
+    _, selected = _scope(token, cause_code, start, end, view)
     # Compact enough for the control bar; the full detail sits in the tooltip.
     detail = [f"{span} year{'s' if span != 1 else ''} of trial starts"]
     if end == CURRENT_YEAR:
@@ -1396,7 +1419,8 @@ def render_registry_gap(cause_code: str, token: str):
         html.P(f"Covers trials starting {start} to {end}, whatever years are selected above. Missing trials are "
                "estimated by country from published registry totals and split across diseases using each "
                "country's disease mix. Ranges for many countries are assumed (see the evidence column). "
-               "The dashboard's figures, scenarios and country priorities use the middle estimate for these years. "
+               "The Coverage-adjusted and Uncertainty views add the middle estimate to these years; the Observed "
+               "view counts registry records only. "
                "Facilities in other registries are unknown, so facility shortlists and the forecast use registry "
                "records only.",
                className="chapter-note"),
@@ -1432,18 +1456,21 @@ def render_registry_gap(cause_code: str, token: str):
     Output("freshness-badge", "children"), Output("freshness-badge", "className"), Output("last-updated", "children"),
     Output("headline", "children"), Output("dek", "children"),
     Input("cause", "value"), Input("years", "value"), Input("extra-sites", "value"),
-    Input("strategy", "value"), Input("snapshot-token", "data"),
+    Input("strategy", "value"), Input("snapshot-token", "data"), Input("data-view", "value"),
 )
-def render_dashboard(cause_code: str, years: list[int], extra_sites: int, strategy: str, token: str):
+def render_dashboard(cause_code: str, years: list[int], extra_sites: int, strategy: str, token: str,
+                     view: str = DEFAULT_VIEW):
     start, end = int(years[0]), int(years[1])
-    scope, selected = _scope(token, cause_code, start, end)
+    view = view if view in DATA_VIEWS else DEFAULT_VIEW
+    scope, selected = _scope(token, cause_code, start, end, view)
     total_sites = selected["trial_sites"].sum()
     quality_state, quality_reason = _disease_quality(token, cause_code)
     outside_count = int(scope.loc[scope["burden_dalys"].isna(), "trial_sites"].sum())
     zero_burden_count = int(scope.loc[scope["burden_dalys"].eq(0), "trial_sites"].sum())
     covered = int((selected["trial_sites"] > 0).sum())
     all_countries = len(selected)
-    estimated = _estimated_placements(token, cause_code, start, end)
+    estimated = (_estimated_placements(token, cause_code, start, end) if view != OBSERVED
+                 else pd.Series(dtype=float))
     estimated_total = float(estimated.reindex(selected["country_iso3"]).fillna(0).sum())
     gap_frame, gap_summary = _registry_gap(token)
     sites_detail = (f"Study–country pairs, ≈{estimated_total:,.0f} estimated in other registries"
@@ -1471,6 +1498,27 @@ def render_dashboard(cause_code: str, years: list[int], extra_sites: int, strate
                       ticktext=["0.125", "0.25", "0.5", "parity", "2", "4", "8"], tickfont=dict(size=10, color=INK2)),
     ))
     style_geo(map_fig, 460)
+    cause_gap = (gap_frame[gap_frame["cause_code"] == cause_code].set_index("country_iso3")
+                 if gap_frame is not None else pd.DataFrame())
+    if view == UNCERTAINTY and not cause_gap.empty:
+        chance = selected["country_iso3"].map(cause_gap["prob_under_represented"])
+        robust_class = np.select([chance >= ROBUST, chance <= 1 - ROBUST], [-1, 1], 0).astype(float)
+        robust_class[chance.isna().to_numpy()] = np.nan
+        map_fig = go.Figure(go.Choropleth(
+            locations=selected["country_iso3"], z=robust_class, zmin=-1, zmax=1,
+            colorscale=[[0, VERMILION], [1 / 3, VERMILION], [1 / 3, "#E6E0D3"], [2 / 3, "#E6E0D3"],
+                        [2 / 3, PRUSSIAN], [1, PRUSSIAN]],
+            marker=dict(line=dict(color=PAPER, width=0.6)),
+            customdata=np.column_stack([selected["country_name"], chance.fillna(-1),
+                                        selected["equity_ratio"].fillna(0)]),
+            hovertemplate="<b>%{customdata[0]}</b><br>Under-represented in %{customdata[1]:.0%} of simulations"
+                          "<br>Equity ratio, middle estimate %{customdata[2]:.2f}<extra></extra>",
+            colorbar=dict(orientation="h", x=0.5, xanchor="center", y=-0.02, yanchor="top", len=0.6, thickness=7,
+                          outlinewidth=0, tickvals=[-2 / 3, 0, 2 / 3],
+                          ticktext=[f"Under in ≥{ROBUST:.0%}", "Uncertain", f"At or above parity in ≥{ROBUST:.0%}"],
+                          tickfont=dict(size=10, color=INK2)),
+        ))
+        style_geo(map_fig, 460)
 
     # Fig. 2: parity gaps, one colour (they are all gaps).
     priority = selected[selected["equity_ratio_display"].notna()].nlargest(12, "sites_to_parity").sort_values("sites_to_parity")
@@ -1589,6 +1637,11 @@ def render_dashboard(cause_code: str, years: list[int], extra_sites: int, strate
         html.Div([html.B(quality_state.capitalize()), html.Span(quality_reason)]),
     ]
     quality.extend(_ictrp_quality(cause_code))
+    quality.insert(0, html.Div([html.B(view), html.Span(
+        "Registry records only: the reproducible baseline" if view == OBSERVED else
+        "Registry records plus estimated trials in other registries: exploratory" if view == ADJUSTED else
+        f"Whether each gap holds in at least {ROBUST:.0%} of simulations"
+    )]))
     quality.extend(_missing_registry_notice(estimated_total, gap_summary.get("window")))
     withdrawn = _legacy_withdrawn_placements(token, cause_code, start, end)
     if withdrawn:
@@ -1653,7 +1706,17 @@ def render_dashboard(cause_code: str, years: list[int], extra_sites: int, strate
     if withdrawn:
         dek += f" At least {withdrawn:,} withdrawn listings remain in these legacy activity totals."
     window = gap_summary.get("window")
-    if estimated_total >= 0.5 and window:
+    cause_result = gap_summary.get("by_cause", {}).get(cause_code, {})
+    if view == UNCERTAINTY and cause_result and quality_state == "validated":
+        low, mid, high = cause_result["alignment_adjusted"]
+        lost = len(cause_result["no_longer_secure"])
+        dek += (f" Across the simulations of trials in other registries ({window[0]} to {window[1]}), alignment is "
+                f"{mid:.0f} (90% range {low:.0f} to {high:.0f}). {cause_result['countries_securely_under']} of "
+                f"{cause_result['countries_under_now']} under-represented countries stay so in at least "
+                f"{ROBUST:.0%} of them; {lost} {'is' if lost == 1 else 'are'} uncertain. The map shows which.")
+        if start != window[0] or end != window[1]:
+            dek += f" The uncertainty is estimated for {window[0]} to {window[1]} only."
+    elif estimated_total >= 0.5 and window:
         dek += (f" Counts include about {estimated_total:,.0f} placements estimated to be registered only in "
                 f"other registries, {window[0]} to {window[1]}.")
         widest_gap = pd.DataFrame()
@@ -1666,6 +1729,9 @@ def render_dashboard(cause_code: str, years: list[int], extra_sites: int, strate
                     f"{chance:.0%} of simulations.")
         if start < window[0] or end > window[1]:
             dek += f" Years outside {window[0]} to {window[1]} count registry records only."
+    elif view == OBSERVED:
+        dek += (" Counts are registry records only. Trials registered only in other registries are not counted, so "
+                "some gaps look larger than they are; the Coverage-adjusted view adds an estimate.")
     else:
         dek += (" Trials registered only outside ClinicalTrials.gov are not counted in these years, so some gaps "
                 "look larger than they are.")
@@ -1686,7 +1752,9 @@ def render_dashboard(cause_code: str, years: list[int], extra_sites: int, strate
     return (
         f"{total_sites:,.0f}", sites_detail,
         f"{covered}", f"of {all_countries} with a burden estimate",
-        f"{align:.0f}", "of 100; 100 is proportional",
+        f"{align:.0f}", (f"of 100; 90% range {cause_result['alignment_adjusted'][0]:.0f} to "
+                         f"{cause_result['alignment_adjusted'][2]:.0f} ({window[0]} to {window[1]})"
+                         if view == UNCERTAINTY and cause_result else "of 100; 100 is proportional"),
         f"{underserved_burden:.0%}", "in countries with a reportable ratio below 0.8×",
         f"{theil:.2f}", "0 is proportional",
         map_fig, priority_fig, scatter, dist_fig,
@@ -2041,12 +2109,15 @@ def _recruitment_scenarios(assumptions, cause, sites_by_country, use_benchmark):
     Input("trial-target", "value"), Input("trial-months", "value"), Input("trial-rate-override", "value"),
     Input("trial-budget", "value"), Input("trial-startup", "value"), Input("trial-participant-cost", "value"),
     Input("snapshot-token", "data"), Input("trial-protocol-id", "value"), Input("trial-competing-policy", "value"),
+    Input("data-view", "value"),
 )
 def render_trial_plan(tab, cause_code, years, target, months, rate, budget, startup, participant_cost, token,
-                      protocol=None, competing_policy=("exclude",)):
+                      protocol=None, competing_policy=("exclude",), view=DEFAULT_VIEW):
     if tab != "planner":
         return no_update, no_update
-    title = f"Plan a trial for {DISEASE_PATTERNS[cause_code][0]}"
+    view = view if view in DATA_VIEWS else DEFAULT_VIEW
+    title = f"Plan a trial for {DISEASE_PATTERNS[cause_code][0]}" + (
+        "" if view == OBSERVED else " (country priorities include estimated trials in other registries)")
     quality_state, quality_reason = _disease_quality(token, cause_code)
     if quality_state == "not interpretable":
         return title, html.P(f"Burden-based allocation is withheld for this disease. {quality_reason}", role="status")
@@ -2066,7 +2137,7 @@ def render_trial_plan(tab, cause_code, years, target, months, rate, budget, star
         assumptions = TrialAssumptions(int(target), int(months), Decimal(str(rate)),
                                        usd_cents(budget), usd_cents(startup), usd_cents(participant_cost))
         start, end = sorted(years)
-        _, baseline = _scope(token, cause_code, start, end)
+        _, baseline = _scope(token, cause_code, start, end, view)
         facility_date, _ = _registry_provenance(token, cause_code)
         snapshot = enrolment_path(cause_code)
         enrolment_stamp = snapshot.stat().st_mtime_ns if snapshot.exists() else None
@@ -2489,14 +2560,14 @@ def _num(value: float, decimals: int = 0) -> str:
 
 @callback(
     Output("methods-example", "children"),
-    Input("cause", "value"), Input("years", "value"), Input("snapshot-token", "data"),
+    Input("cause", "value"), Input("years", "value"), Input("snapshot-token", "data"), Input("data-view", "value"),
 )
-def render_methods_example(cause_code: str, years: list[int], token: str):
+def render_methods_example(cause_code: str, years: list[int], token: str, view: str = DEFAULT_VIEW):
     state, reason = _disease_quality(token, cause_code)
     if state == "not interpretable":
         return html.P(reason, role="status")
     start, end = int(years[0]), int(years[1])
-    _, selected = _scope(token, cause_code, start, end)
+    _, selected = _scope(token, cause_code, start, end, view)
     cause_name = DISEASE_PATTERNS[cause_code][0]
     n, total = len(selected), selected["trial_sites"].sum()
     p_share, b_share = selected["trial_share"].to_numpy(), selected["burden_share"].to_numpy()

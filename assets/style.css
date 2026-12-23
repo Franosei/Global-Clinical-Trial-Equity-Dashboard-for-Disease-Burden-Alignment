@@ -34,6 +34,8 @@ body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(
 .bar-disease { width: clamp(220px, 26vw, 330px); flex: none; }
 .bar-years { flex: 1 1 360px; max-width: 560px; }
 .bar-field-head { display: flex; align-items: baseline; gap: 10px; }
+.bar-view { flex: none; cursor: help; }
+.view-choice label { margin: 4px 12px 0 0; font-size: 12px; white-space: nowrap; }
 .years-label { font-family: var(--mono); font-size: 11px; color: var(--ink); cursor: help; }
 .years-label b { font-weight: 500; }
 .bar-select .Select-control { background: var(--card) !important; border: 1px solid var(--rule) !important; border-radius: 6px !important;
@@ -264,10 +266,11 @@ body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(
 }
 @media (max-width: 960px) {
   .control-bar { position: relative; height: auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-areas: 'brand meta' 'disease years'; gap: 10px 20px; padding: 10px 0 14px; }
+    grid-template-areas: 'brand meta' 'disease years' 'view view'; gap: 10px 20px; padding: 10px 0 14px; }
   .bar-brand { grid-area: brand; }
   .bar-disease { grid-area: disease; width: 100%; }
   .bar-years { grid-area: years; max-width: none; }
+  .bar-view { grid-area: view; }
   .bar-meta { grid-area: meta; justify-self: end; margin-left: 0; }
   .refresh-message:not(:empty) { z-index: 1; width: min(240px, 75vw); white-space: normal;
     padding: 6px 8px; background: var(--card); border: 1px solid var(--rule); border-radius: 6px; }

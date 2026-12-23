@@ -86,3 +86,21 @@ def test_dashboard_counts_include_the_estimate_but_the_forecast_does_not():
         estimated = combined[combined["registry"] == registry_gap.ESTIMATED_REGISTRY]
         assert len(estimated) and estimated["year"].between(*registry_gap.WINDOW).all()
         assert len(combined) == len(registry_only) + len(estimated)
+
+
+def test_observed_view_is_the_default_and_counts_registry_records_only():
+    import app
+
+    token = app._snapshot_token()
+    assert app.DEFAULT_VIEW == app.OBSERVED
+    _, observed = app._scope(token, "STROKE", 2021, 2025)
+    _, explicit = app._scope(token, "STROKE", 2021, 2025, app.OBSERVED)
+    pd.testing.assert_frame_equal(observed, explicit)
+    registry_total = app._registry_annual_cached.__wrapped__(token).query(
+        "cause_code == 'STROKE' and 2021 <= year <= 2025")
+    assert observed["trial_sites"].sum() <= registry_total["trial_sites"].sum()
+    if app.REGISTRY_GAP_PATH.exists():
+        _, adjusted = app._scope(token, "STROKE", 2021, 2025, app.ADJUSTED)
+        _, uncertain = app._scope(token, "STROKE", 2021, 2025, app.UNCERTAINTY)
+        assert adjusted["trial_sites"].sum() > observed["trial_sites"].sum()
+        pd.testing.assert_frame_equal(adjusted, uncertain)
