@@ -58,6 +58,8 @@ FACILITIES_PATH = ROOT / "data" / "clean" / "ctgov_facilities.parquet"
 RESOURCES_PATH = ROOT / "data" / "clean" / "country_resources.parquet"
 ICTRP_PROVENANCE_PATH = ROOT / "data" / "clean" / "ictrp_provenance.json"
 ICTRP_OVERLAP_PATH = ROOT / "data" / "clean" / "ictrp_overlap.json"
+REGISTRY_GAP_PATH = ROOT / "data" / "clean" / "registry_gap.parquet"
+REGISTRY_GAP_SUMMARY_PATH = ROOT / "data" / "clean" / "registry_gap.json"
 CFG = yaml.safe_load((ROOT / "config" / "sources.yaml").read_text(encoding="utf-8"))
 PLANNING_BENCHMARKS = yaml.safe_load((ROOT / "config" / "planning_benchmarks.yaml").read_text(encoding="utf-8"))
 TUFTS_SITE_LANDSCAPE_URL = PLANNING_BENCHMARKS["site_landscape"]["source"]
@@ -84,6 +86,7 @@ PRUSSIAN = "#117A71"
 VERMILION = "#B4532A"
 PLUM = "#6751A6"
 PRUSSIAN_SOFT = "rgba(17, 122, 113, 0.15)"
+PRUSSIAN_BAND = "rgba(17, 122, 113, 0.35)"
 SERIF = "Fraunces, Georgia, serif"
 MONO = "'IBM Plex Mono', 'SFMono-Regular', Consolas, monospace"
 # Diverging scale for the equity ratio on a log2 axis.
@@ -104,7 +107,7 @@ SENTENCE_NAMES = {
 }
 
 def _snapshot_token() -> str:
-    paths = (GOLD_PATH, CT_PATH, ICTRP_PATH, WHO_PATH, FACILITIES_PATH, RESOURCES_PATH)
+    paths = (GOLD_PATH, CT_PATH, ICTRP_PATH, WHO_PATH, FACILITIES_PATH, RESOURCES_PATH, REGISTRY_GAP_PATH)
     stamps = [path.stat().st_mtime_ns for path in paths if path.exists()]
     return str(max(stamps, default=0))
 
@@ -167,6 +170,68 @@ def _ictrp_provenance():
     return html.Div([html.B("Additional registries"), html.Span(f"WHO ICTRP: {registers}"),
                      html.Small(f"Processed by WHO ICTRP: {details.get('who_processing_date') or 'not recorded'}. "
                                 "Records linked to ClinicalTrials.gov are excluded; no facility detail." + duplicates)])
+
+
+def _missing_registries() -> dict[str, str]:
+    """National registries configured for ICTRP whose records are not in the snapshot (register → ISO3)."""
+    if ICTRP_PATH.exists():
+        return {}
+    return dict(CFG.get("ictrp", {}).get("source_registers") or {})
+
+
+def _and_join(items: list[str]) -> str:
+    return " and ".join([", ".join(items[:-1]), items[-1]] if len(items) > 1 else items)
+
+
+def _missing_registry_notice() -> list:
+    """Warn that trials registered only outside ClinicalTrials.gov are missing from the counts."""
+    imported = "" if _missing_registries() else " other than the imported WHO ICTRP registries"
+    return [html.Div([html.B("Other registries"), html.Span(
+        f"Trials registered only in registries{imported} are not counted, so activity outside the United "
+        "States is understated and gaps can look larger than they are. See Trials registered elsewhere."
+    )])]
+
+
+@lru_cache(maxsize=2)
+def _registry_gap(_token: str) -> tuple[pd.DataFrame | None, dict]:
+    """Estimated trials in other registries, by disease and country, with the run's summary."""
+    if not REGISTRY_GAP_PATH.exists() or not REGISTRY_GAP_SUMMARY_PATH.exists():
+        return None, {}
+    try:
+        return pd.read_parquet(REGISTRY_GAP_PATH), json.loads(REGISTRY_GAP_SUMMARY_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None, {}
+
+
+def _registry_gap_figure(rows: pd.DataFrame) -> go.Figure:
+    """Equity ratio today against the estimate with other registries added, for the highest-burden countries."""
+    er_floor = 1 / 16
+    rows = rows.nlargest(15, "burden_share").sort_values("burden_share").assign(
+        now=lambda d: d["equity_now"].fillna(0).clip(lower=er_floor),
+        mid=lambda d: d["equity_adj_mid"].clip(lower=er_floor),
+        low=lambda d: d["equity_adj_low"].clip(lower=er_floor),
+        high=lambda d: d["equity_adj_high"].clip(lower=er_floor))
+    figure = _base_figure()
+    for row in rows.itertuples():
+        figure.add_shape(type="line", x0=row.low, x1=row.high, y0=row.country_name, y1=row.country_name,
+                         line=dict(color=PRUSSIAN_BAND, width=6), layer="below")
+    figure.add_trace(go.Scatter(
+        x=rows["now"], y=rows["country_name"], mode="markers", name="ClinicalTrials.gov only",
+        marker=dict(color=FAINT, size=8), customdata=rows["equity_now"].fillna(0),
+        hovertemplate="%{y}: %{customdata:.2f}<extra>ClinicalTrials.gov only</extra>"))
+    figure.add_trace(go.Scatter(
+        x=rows["mid"], y=rows["country_name"], mode="markers", name="With other registries (90% range)",
+        marker=dict(color=PRUSSIAN, size=10, line=dict(color=PAPER, width=1.5)),
+        customdata=np.column_stack([rows["equity_adj_mid"], rows["equity_adj_low"], rows["equity_adj_high"],
+                                    rows["prob_under_represented"]]),
+        hovertemplate=("%{y}: %{customdata[0]:.2f} (90% range %{customdata[1]:.2f} to %{customdata[2]:.2f})<br>"
+                       "Chance under-represented: %{customdata[3]:.0%}<extra>With other registries</extra>")))
+    figure.add_vline(x=1, line=dict(color=INK, width=1, dash="dot"))
+    top = max(2.0, float(rows[["now", "high"]].max().max()) * 1.3)
+    ticks = [v for v in (1 / 16, 1 / 8, 1 / 4, 1 / 2, 1, 2, 4, 8, 16, 32) if v <= top]
+    figure.update_xaxes(type="log", range=[np.log10(er_floor * 0.8), np.log10(top)],
+                        tickvals=ticks, ticktext=["≈0" if v == er_floor else f"{v:g}" for v in ticks])
+    return style_figure(figure, 440).update_yaxes(showgrid=False)
 
 
 def _ictrp_overlap() -> dict:
@@ -1035,6 +1100,16 @@ def exploration_tabs() -> dcc.Tabs:
                 figure_block(3, "Burden against trials, country by country", "Each circle is a country, sized by burden. On the dotted diagonal trials match burden exactly; below it, a country is under-researched. Both axes are logarithmic.", "alignment-scatter", "Share of burden"),
                 figure_block(4, "Countries by equity band", "Count of countries in each band of the equity ratio, from critical (under half their fair share) to high (over double).", "er-distribution"),
             ], className="spread spread-1-1"),
+            html.Div([
+                figure_block(None, "Trials registered elsewhere", "The fifteen highest-burden countries. Grey counts ClinicalTrials.gov only. Teal adds trials estimated to be registered only in other registries, with the 90% range as a band. The dotted line marks parity.", "registry-gap-chart", "Equity ratio (log scale)"),
+                html.Aside([html.Div("Estimate, 2021 to 2025", className="aside-title"),
+                            html.Div(id="registry-gap-readout", className="narrative")], className="aside"),
+            ], className="spread spread-2-1"),
+            html.Section([
+                html.Div([html.Span("Table", className="fig-no"), html.H3("Trials registered elsewhere, by country")], className="fig-head"),
+                dash_table.DataTable(id="registry-gap-table", page_size=10, filter_action="native", sort_action="native",
+                                     export_format="csv", **TABLE_STYLE),
+            ], className="table-block"),
         ]),
         chapter("Forecast", "forecast", [
             html.Div([
@@ -1244,6 +1319,67 @@ def describe_years(years: list[int], cause_code: str, token: str):
 
 
 @callback(
+    Output("registry-gap-chart", "figure"), Output("registry-gap-readout", "children"),
+    Output("registry-gap-table", "data"), Output("registry-gap-table", "columns"),
+    Input("cause", "value"), Input("snapshot-token", "data"),
+)
+def render_registry_gap(cause_code: str, token: str):
+    frame, summary = _registry_gap(token)
+    empty = _base_figure()
+    if frame is None or cause_code not in summary.get("by_cause", {}):
+        empty.add_annotation(text="Estimate not built: run python -m py.registry_gap", x=.5, y=.5,
+                             xref="paper", yref="paper", showarrow=False)
+        return empty, [html.P("No estimate of trials in other registries is available.")], [], []
+    quality_state, quality_reason = _disease_quality(token, cause_code)
+    if quality_state == "not interpretable":
+        empty.add_annotation(text="Equity comparison withheld", x=.5, y=.5, xref="paper", yref="paper", showarrow=False)
+        return empty, [html.P(quality_reason)], [], []
+    names = _resources(token).set_index("country_iso3")["country_name"]
+    rows = frame[(frame["cause_code"] == cause_code) & (frame["burden_share"] > 0)].copy()
+    rows["country_name"] = rows["country_iso3"].map(names).fillna(rows["country_iso3"])
+    result = summary["by_cause"][cause_code]
+    start, end = summary["window"]
+    missing, align = result["missing"], result["alignment_adjusted"]
+    # Name the highest-burden countries whose under-representation is no longer certain.
+    lost = rows[rows["country_iso3"].isin(result["no_longer_secure"])].nlargest(5, "burden_share")["country_name"].tolist()
+    others = len(result["no_longer_secure"]) - len(lost)
+    if others:
+        lost.append(f"{others} other{'s' if others > 1 else ''}")
+    readout = [
+        html.Div(f"≈{missing[1]:,.0f}", className="readout-big"),
+        html.P(f"more study–country placements are likely registered outside ClinicalTrials.gov "
+               f"(90% range {missing[0]:,.0f} to {missing[2]:,.0f}), beside the {result['trials_have']:,} it holds."),
+        html.P(f"Alignment would be {align[1]:.0f} out of 100 (90% range {align[0]:.0f} to {align[2]:.0f}), "
+               f"against {result['alignment_now']:.0f} from ClinicalTrials.gov alone."),
+        html.P(f"{result['countries_securely_under']} of the {result['countries_under_now']} countries "
+               f"under-represented today stay under-represented in at least "
+               f"{summary['secure_probability']:.0%} of simulations."
+               + (f" Not certain once other registries are added: {_and_join(lost).rstrip('.')}." if lost else "")
+               + (f" {len(result['newly_under'])} more countries at or above parity today fall below it."
+                  if len(result.get("newly_under", [])) > 1 else
+                  " One more country at or above parity today falls below it." if result.get("newly_under") else "")),
+        html.P(f"Covers trials starting {start} to {end}, whatever years are selected above. Missing trials are "
+               "estimated by country from published registry totals and split across diseases using each "
+               "country's disease mix. Ranges for many countries are assumed (see the evidence column). "
+               "Facilities in other registries are unknown, so site planning is unchanged.",
+               className="chapter-note"),
+    ]
+    table = rows.sort_values("burden_share", ascending=False).assign(
+        missing=lambda d: [f"{m:,.0f} ({lo:,.0f}–{hi:,.0f})" for m, lo, hi in
+                           zip(d["missing_mid"], d["missing_low"], d["missing_high"])],
+        now=lambda d: d["equity_now"].map(lambda v: f"{v:.2f}"),
+        adjusted=lambda d: [f"{m:.2f} ({lo:.2f}–{hi:.2f})" for m, lo, hi in
+                            zip(d["equity_adj_mid"], d["equity_adj_low"], d["equity_adj_high"])],
+        chance=lambda d: d["prob_under_represented"].map(lambda v: f"{v:.0%}"),
+    )[["country_name", "trials_have", "missing", "now", "adjusted", "chance", "evidence"]]
+    table.columns = ["Country", "ClinicalTrials.gov placements", "Estimated in other registries (90% range)",
+                     "Equity ratio today", "Equity ratio with other registries (90% range)",
+                     "Chance under-represented", "Evidence"]
+    return (_registry_gap_figure(rows), readout, table.to_dict("records"),
+            [{"name": column, "id": column} for column in table.columns])
+
+
+@callback(
     Output("kpi-sites", "children"), Output("kpi-sites-detail", "children"),
     Output("kpi-countries", "children"), Output("kpi-countries-detail", "children"),
     Output("kpi-alignment", "children"), Output("kpi-alignment-detail", "children"),
@@ -1411,6 +1547,7 @@ def render_dashboard(cause_code: str, years: list[int], extra_sites: int, strate
         html.Div([html.B(quality_state.capitalize()), html.Span(quality_reason)]),
     ]
     quality.extend(_ictrp_quality(cause_code))
+    quality.extend(_missing_registry_notice())
     withdrawn = _legacy_withdrawn_placements(token, cause_code, start, end)
     if withdrawn:
         quality.append(html.Div([html.B(f"{withdrawn:,}"), html.Span(
@@ -1471,6 +1608,18 @@ def render_dashboard(cause_code: str, years: list[int], extra_sites: int, strate
             f"Ratios are withheld below {MIN_EXPECTED_PLACEMENTS} expected placements.")
     if withdrawn:
         dek += f" At least {withdrawn:,} withdrawn listings remain in these legacy activity totals."
+    gap, gap_summary = _registry_gap(token)
+    widest_gap = pd.DataFrame()
+    if total_sites > 0 and quality_state == "validated" and gap is not None:
+        widest_gap = gap[(gap["cause_code"] == cause_code) & (gap["country_iso3"] == widest["country_iso3"])]
+    if not widest_gap.empty:
+        chance = float(widest_gap["prob_under_represented"].iloc[0])
+        dek += (f" Counting trials estimated to be in other registries, {widest['country_name']} stays "
+                f"under-represented in {chance:.0%} of simulations ({gap_summary['window'][0]} to "
+                f"{gap_summary['window'][1]}).")
+    else:
+        dek += (" Trials registered only outside ClinicalTrials.gov are not counted, so some gaps look larger "
+                "than they are.")
     if quality_state == "not interpretable":
         empty = _base_figure()
         empty.add_annotation(text="Equity comparison withheld", x=.5, y=.5, xref="paper", yref="paper", showarrow=False)

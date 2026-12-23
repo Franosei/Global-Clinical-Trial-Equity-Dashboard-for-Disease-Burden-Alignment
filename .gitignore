@@ -212,5 +212,6 @@ data/gold/.refresh.lock
 marimo/_static/
 marimo/_lsp/
 __marimo__/
-docs/data-quality-and-methodology-assessment-2026-12-12.md
-docs/expert-review-2026-12-12.md
+
+# Scratch test runs and local environments
+.tmp/

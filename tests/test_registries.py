@@ -35,3 +35,16 @@ def test_ictrp_activity_is_added_with_its_registry(tmp_path):
     assert combined.groupby("registry")["trial_sites"].sum().to_dict() == {"CTRI": 5, "ClinicalTrials.gov": 2}
     only_ctgov = load_trial_activity(tmp_path / "ctgov.parquet", tmp_path / "absent.parquet")
     assert list(only_ctgov["registry"]) == ["ClinicalTrials.gov"]
+
+
+def test_dashboard_warns_that_other_registries_are_not_counted(tmp_path, monkeypatch):
+    import app
+
+    monkeypatch.setattr(app, "ICTRP_PATH", tmp_path / "absent.parquet")
+    notice = str(app._missing_registry_notice())
+    assert "Trials registered only in registries are not counted" in notice
+
+    present = tmp_path / "ictrp.parquet"
+    present.touch()
+    monkeypatch.setattr(app, "ICTRP_PATH", present)
+    assert "other than the imported WHO ICTRP registries" in str(app._missing_registry_notice())

@@ -42,39 +42,53 @@ Conditions are assigned to diseases using a curated list of terms for each disea
 
 A study can count towards more than one disease when its registered conditions genuinely match more than one. The matching rules are tested against real condition labels in `tests/test_matching.py`.
 
-### Indian and Chinese registries (WHO ICTRP)
+### Registry coverage limitation
 
-Many trials in India and China are registered only in the Clinical Trials Registry - India (CTRI) or the Chinese Clinical Trial Registry (ChiCTR). Both feed the [WHO International Clinical Trials Registry Platform](https://trialsearch.who.int/) (ICTRP), which this project imports. WHO offers no unattended bulk download, so an ICTRP export is a manual step:
+All trial activity comes from ClinicalTrials.gov. Many trials are registered only in another national or regional registry, such as:
 
-1. Export the CTRI and ChiCTR records from the ICTRP Search Portal as CSV (with column headers) or XML.
-2. Save the file in `data/raw/ictrp/`. That folder is not versioned.
-3. Run `py -m py.ictrp`, or `py -m py.ictrp --input <file>`, then `py -m py.indices` and `py -m py.validation`. The full build runs the import automatically whenever an export is present.
+- the Clinical Trials Registry - India (CTRI);
+- the Chinese Clinical Trial Registry (ChiCTR);
+- the Japan Registry of Clinical Trials (jRCT);
+- the Pan African Clinical Trials Registry (PACTR);
+- the EU Clinical Trials Register and CTIS.
 
-The import counts ICTRP records alongside ClinicalTrials.gov using the same rules:
+Those trials are missing from this dataset. Trial counts are therefore likely to be underestimated for countries in Africa, Asia, Europe and elsewhere outside the United States. As a result, the dashboard can overestimate how far a country falls short of its share of disease burden. Treat a low Equity Ratio as a prompt to check local registries, not as proof that few trials take place there. The undercount is likely largest in countries with a strong national registry, such as India and China.
 
-- **Registries:** only the registers listed under `ictrp.source_registers` in `config/sources.yaml` are kept.
-- **No double counting of linked trials:** a record is dropped when it is itself a ClinicalTrials.gov record, when it names an NCT number among its identifiers, or when a ClinicalTrials.gov record cites its CTRI or ChiCTR number. ClinicalTrials.gov already counts these trials.
-- **Same study rules:** only interventional, non-withdrawn records count, and diseases are matched with the same matcher, using the registered condition text.
-- **Year:** each record is dated by its enrolment start, or by its registration date when no start is given.
-- **Missing country:** a record that lists no country is assigned to its registry's home country.
+#### Estimated trials in other registries
 
-ICTRP records carry no facility list. They add country activity only, never facility capacity. `data/clean/ictrp_provenance.json` records the input file and the date WHO processed it, along with counts of the records kept and dropped by reason. The dashboard credits WHO ICTRP and shows that date, as WHO's terms of use require. Those terms also prohibit commercial use of ICTRP data.
+`py/registry_gap.py` estimates how many trials starting between 2021 and 2025 are missing, country by country, and how the comparison changes when they are added. It does not add records: the main dashboard figures still count ClinicalTrials.gov only.
 
-#### Unlinked duplicates
+For each country, the estimated number of missing trials is:
 
-Some trials are registered in both places without either record citing the other. `py/registry_overlap.py` estimates how many, without removing any records:
+```text
+registry trials added in the window × interventional share × share in the 33 diseases × (1 − overlap with ClinicalTrials.gov)
+```
 
-1. **Candidates.** Each retained ICTRP trial is compared with the ClinicalTrials.gov studies of the same disease in the registry's home country that started within one year of it.
-2. **Score.** Title similarity must reach 0.65 before the sponsor, the enrolment target and the start year count towards a match. Large sponsors run many sister trials, so a shared sponsor alone means little. A trial is flagged when its best candidate scores at least 0.6.
-3. **Chance matches.** The same scoring runs against decoy studies that started two to four years earlier or later. A decoy window is as wide as the matching window, so its flag rate estimates how many flags arise by chance, including sister trials from the same sponsor programme.
-4. **Recall.** Registry-linked pairs are known duplicates. Scoring them with the link ignored shows the share of real duplicates the matcher finds.
-5. **Estimate.** Estimated duplicates equal flags minus expected chance flags, divided by recall. The 95% interval comes from bootstrapping over trials and linked pairs. With fewer than 10 linked pairs, recall cannot be measured, so the result is reported as a lower bound.
+The model draws each input 20,000 times from a range, with a fixed seed so that results are reproducible, and reports 5th, 50th and 95th percentiles as a 90% range. Every country carries an evidence tier:
 
-The dashboard's data-quality panel shows the estimate for the selected disease. The provenance panel shows the overall rate. Validation warns when the upper bound exceeds 5%, or when the overlap has not been assessed. Flagged pairs are listed in `data/clean/ictrp_overlap_review.csv` for manual review. The assessment fetches ClinicalTrials.gov titles for the home-country studies (about 16,000, cached in `data/raw/ictrp/`). Pass `--no-overlap` to import without it.
+| Tier | Countries | Basis |
+|---|---|---|
+| A | India, China, United States | Direct published evidence |
+| B | Japan, Iran, Brazil, Thailand, South Korea, Germany, Australia, New Zealand | National registry totals, with some assumed ranges |
+| C | Africa | The Pan African registry's total, split across countries by their ClinicalTrials.gov activity (Egypt 30–70%) |
+| C | EU and EEA countries, United Kingdom | One regional range: 10–60% more trials than ClinicalTrials.gov holds |
+| D | All other countries | No registry evidence: 0–50% more trials, assumed |
 
-The estimator was checked against mock ChiCTR exports built from real ClinicalTrials.gov titles. Each export contained 10 hidden duplicates among 160 trials, and the hard negatives were reworded industry trials from the same sponsors. Across three samples, the estimates were 10.6, 7.4 and 9.7, and every 95% interval contained 10.
+Tier C and D ranges are judgement, not measurement. The registry figures behind each tier are listed in `EVIDENCE` in `py/registry_gap.py`. Validation warns until each one cites its published source.
 
-The comparison covers only studies located in a registry's home country. A record whose countries include neither India nor China is never compared.
+Other registries do not list facilities in a comparable form, so the estimate changes country activity only. Site screening and planning are unchanged.
+
+The dashboard works one disease at a time. Each country's missing trials are therefore split across diseases in proportion to that country's own disease mix on ClinicalTrials.gov. The mix is shrunk towards the global mix by 10 pseudo-trials, so a country with few or no trials receives a plausible mix. Burden comes from the same WHO estimates. Per-disease placements and the countries compared match the dashboard's own 2021–2025 figures, so "today" values equal the dashboard's.
+
+The Overview chapter's **Trials registered elsewhere** panel shows the following for the selected disease:
+
+- the equity ratio today and with other registries, for the fifteen highest-burden countries;
+- the estimated number of missing placements and the adjusted alignment score;
+- how many under-represented countries remain under-represented in at least 95% of simulations.
+
+A table lists every country with its ranges, its chance of being under-represented and its evidence tier. The headline text reports that chance for the country with the widest gap.
+
+Across all diseases, the estimate adds about 39,000 trials (90% range 30,000 to 48,000) to the 48,596 counted. Alignment rises from 39 to 43 (range 40 to 47). Of 127 countries under-represented today, 123 remain so with at least 95% probability. Brazil, China, Iran and Thailand are no longer certain to be under-represented.
 
 ### Disease-matching validation
 
@@ -111,7 +125,7 @@ Two diseases combine several WHO causes:
 - **Viral hepatitis** sums acute hepatitis with liver cancer and cirrhosis caused by hepatitis B and C, where most of its burden falls.
 - **Neglected tropical diseases** sums the WHO neglected tropical diseases that are estimated separately, including dengue, leishmaniasis, schistosomiasis, Chagas disease, rabies, trachoma, leprosy and intestinal worms.
 
-Trials for hypertensive heart disease are matched on hypertension generally, because that is how blood-pressure research is registered.
+Trials for hypertensive heart disease are matched only on hypertensive heart disease, hypertensive heart failure, hypertensive cardiomyopathy and hypertensive cardiac disease, so that they match WHO cause 1120. General hypertension and high blood pressure trials are not counted, because WHO estimates hypertension's wider burden under other causes. Few trials register the narrow condition, so validation marks this disease as not interpretable.
 
 The extraction also keeps facility-level detail (facility name, city, coordinates) in `data/clean/ctgov_facilities.parquet`. About a third of listings are anonymised by sponsors ("Research Site", "GSK Investigational Site", a call-centre notice). They are detected by name pattern, or because one name is listed in several cities within the same study, and are excluded from facility-level capacity measures.
 
@@ -166,7 +180,7 @@ The repository includes `data/validation/trial_evidence.json.gz` and the matchin
 
 The **Enrolment** chapter uses the dashboard's disease and study-year selection. It shows public country counts, estimates where validation supports them, and the number of listed trials with unresolved country counts. Its country sums cover the available study records. A blank means we have no count of that type for the selection. The study lookup shows the source record and whether the country count was reported or estimated.
 
-The 11 December 2026 snapshot covers all 33 Atlas disease cohorts. The disease-level views include 8,861 reconciled trial–disease records and 7,555 estimates across 16 diseases. The total includes 238 multi-country estimates in the broad diabetes cohort. The same trial can appear in several disease cohorts.
+The 22 December 2026 snapshot covers all 33 Atlas disease cohorts and every trial in the current registry build. The disease-level views include 8,312 reconciled trial–disease records and 7,727 estimates across 16 diseases. The total includes 239 multi-country estimates in the broad diabetes cohort. The same trial can appear in several disease cohorts.
 
 Use **Clinical classification** to select a narrower term, such as type 2 diabetes, ischaemic stroke or non-small-cell lung cancer. ClinicalTrials.gov assigns the MeSH descriptors, and the [NLM MeSH 2026 hierarchy](https://www.nlm.nih.gov/databases/download/mesh.html) scopes them to the Atlas disease of interest. The application also surfaces a cancer stage, chronic kidney disease stage or severe asthma when it is explicit in the registered condition. Other cases retain the classification available in the registry, including an explicit unknown option. These are study-level tags, and independent clinical review is pending. A trial can carry several tags, so a filtered view counts participants in the selected trials, and these counts can overlap across filters.
 
@@ -394,7 +408,8 @@ The build performs these stages:
 3. Import the WHO ICTRP export for CTRI and ChiCTR, when one is present in `data/raw/ictrp/`.
 4. Retrieve World Bank price levels and infrastructure indicators.
 5. Construct the country, period and disease equity measures used by the dashboard.
-6. Validate the snapshots.
+6. Estimate trials registered outside ClinicalTrials.gov.
+7. Validate the snapshots.
 
 Every country with at least 20 million people (`coverage.large_country_min_population` in `config/sources.yaml`) must have some trial activity across all diseases and years. No country that size has genuinely hosted zero interventional studies, so a zero means a country label failed to map or a registry is missing. When this happens, the ClinicalTrials.gov extraction refuses to publish its snapshot, and validation fails with the affected countries listed.
 
@@ -419,6 +434,7 @@ A full ClinicalTrials.gov rebuild can take some time because records returned by
 | `py/ictrp.py` | WHO ICTRP import for CTRI and ChiCTR, de-duplicated against ClinicalTrials.gov |
 | `py/registry_overlap.py` | Estimated ICTRP trials that duplicate ClinicalTrials.gov records without a registry link |
 | `py/registries.py` | Combined registry activity and the large-country coverage check |
+| `py/registry_gap.py` | Estimated trials registered outside ClinicalTrials.gov, by country and disease, with 90% ranges |
 | `py/validation.py` | Fail-closed analytical contracts and data-limitation warnings |
 | `py/disease_validation.py` | Blinded disease-matcher sampling, scoring and reporting |
 | `tests/` | Analytical unit tests |

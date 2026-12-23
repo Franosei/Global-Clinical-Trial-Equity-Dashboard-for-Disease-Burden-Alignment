@@ -181,6 +181,29 @@ def validate_snapshots() -> ValidationReport:
                       f"ClinicalTrials.gov records (95% interval {overlap['rate_interval'][0]:.1%} to {upper:.1%}); "
                       f"review data/clean/ictrp_overlap_review.csv")
         add("ICTRP overlap with ClinicalTrials.gov", overlap_ok, detail, warning=True)
+    else:
+        registers = yaml.safe_load(CFG_PATH.read_text(encoding="utf-8")).get("ictrp", {}).get("source_registers") or {}
+        add("National registries imported", not registers,
+            f"No WHO ICTRP export for {', '.join(registers)}; trial counts for {', '.join(registers.values())} "
+            "come from ClinicalTrials.gov only and understate activity there. See README, WHO ICTRP.", warning=True)
+    gap_path = ROOT / "data" / "clean" / "registry_gap.json"
+    try:
+        gap = json.loads(gap_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        gap = {}
+    uncited = sorted(key for key, item in gap.get("evidence", {}).items() if not item.get("source"))
+    current = bool(gap) and gap_path.stat().st_mtime >= GOLD_PATH.stat().st_mtime
+    if not gap:
+        detail = "No estimate of trials in other registries; run python -m py.registry_gap"
+    elif not current:
+        detail = "The estimate of trials in other registries predates the gold layer; rerun python -m py.registry_gap"
+    else:
+        overall = gap["by_cause"]["ALL"]
+        detail = (f"About {overall['missing'][1]:,.0f} trials (90% range {overall['missing'][0]:,.0f} to "
+                  f"{overall['missing'][2]:,.0f}) are estimated to be registered outside ClinicalTrials.gov"
+                  + (f"; registry totals without a cited source: {', '.join(uncited)} (py/registry_gap.py, EVIDENCE)"
+                     if uncited else ""))
+    add("Trials in other registries", current and not uncited, detail, warning=True)
     dalys = pd.to_numeric(who["dalys"], errors="coerce")
     add("Finite non-negative burden", bool(np.isfinite(dalys).all() and (dalys >= 0).all()),
         f"{who['country_iso3'].nunique()} countries; {who['year'].nunique()} estimate years")

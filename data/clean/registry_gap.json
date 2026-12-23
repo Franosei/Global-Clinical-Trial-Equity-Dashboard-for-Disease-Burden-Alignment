@@ -1,0 +1,1369 @@
+{
+  "window": [
+    2021,
+    2025
+  ],
+  "draws": 20000,
+  "seed": 20261223,
+  "prior_trials": 10.0,
+  "secure_probability": 0.95,
+  "disease_share": 0.26179374712905334,
+  "registry_data_timestamp": "2026-12-22T10:00:05",
+  "computed_at": "2026-12-23T13:31:30+00:00",
+  "evidence": {
+    "IND": {
+      "registry": "Clinical Trials Registry - India (CTRI)",
+      "figure": "98,000-106,000 registrations by the end of the window, less 22,000-32,000 before it; 60-77% interventional; 10-18% also on ClinicalTrials.gov",
+      "source": null
+    },
+    "CHN": {
+      "registry": "Chinese Clinical Trial Registry (ChiCTR) and other Chinese registration",
+      "figure": "all Chinese trials are 2.2-4.5 times the ClinicalTrials.gov count",
+      "source": null
+    },
+    "JPN": {
+      "registry": "Japanese registries (jRCT, UMIN-CTR, JAPIC, JMACCT)",
+      "figure": "all Japanese trials are 3-7 times the ClinicalTrials.gov count",
+      "source": null
+    },
+    "IRN": {
+      "registry": "Iranian Registry of Clinical Trials (IRCT)",
+      "figure": "15,000-25,000 trials in the window; 85-100% interventional; 0.5% overlap",
+      "source": null
+    },
+    "BRA": {
+      "registry": "Brazilian Clinical Trials Registry (ReBEC)",
+      "figure": "14,783 records; 35-60% in the window; 80-95% interventional; 5-30% overlap",
+      "source": null
+    },
+    "THA": {
+      "registry": "Thai Clinical Trials Registry (TCTR)",
+      "figure": "9,329 records; 40-65% in the window; 75-95% interventional; 5-30% overlap",
+      "source": null
+    },
+    "KOR": {
+      "registry": "Clinical Research Information Service (CRIS)",
+      "figure": "10,000 records; 35-50% in the window; 55-75% interventional; 5-30% overlap",
+      "source": null
+    },
+    "DEU": {
+      "registry": "German Clinical Trials Register (DRKS)",
+      "figure": "16,726 records; 40-60% in the window; 45-65% interventional; 25-33% overlap; plus 5-30% of the ClinicalTrials.gov count for EU-only drug trials",
+      "source": null
+    },
+    "AUS/NZL": {
+      "registry": "Australian New Zealand Clinical Trials Registry (ANZCTR)",
+      "figure": "25,584 records; 28-42% in the window; 75-92% interventional; 5-20% overlap; split 85% Australia, 15% New Zealand",
+      "source": null
+    },
+    "AFRICA": {
+      "registry": "Pan African Clinical Trials Registry (PACTR)",
+      "figure": "4,659 records; 45-65% in the window; 90-100% interventional; 2-15% overlap; 30-70% Egypt, the rest split by ClinicalTrials.gov activity",
+      "source": null
+    },
+    "EUROPE": {
+      "registry": "EU Clinical Trials Register and CTIS",
+      "figure": "all trials are 1.1-1.6 times the ClinicalTrials.gov count (assumed)",
+      "source": null
+    },
+    "USA": {
+      "registry": "ClinicalTrials.gov",
+      "figure": "0-6% of US trials are registered elsewhere only",
+      "source": null
+    }
+  },
+  "by_cause": {
+    "ALL": {
+      "trials_have": 48596,
+      "missing": [
+        30429.6,
+        39267.1,
+        48098.9
+      ],
+      "coverage": [
+        0.5026,
+        0.5531,
+        0.6149
+      ],
+      "alignment_now": 39.13,
+      "alignment_adjusted": [
+        40.05,
+        43.14,
+        46.61
+      ],
+      "countries_under_now": 127,
+      "countries_securely_under": 123,
+      "no_longer_secure": [
+        "BRA",
+        "CHN",
+        "IRN",
+        "THA"
+      ],
+      "newly_under": [
+        "BWA",
+        "SAU"
+      ]
+    },
+    "ALZH": {
+      "trials_have": 2156,
+      "missing": [
+        810.8,
+        1034.9,
+        1259.1
+      ],
+      "coverage": [
+        0.6313,
+        0.6757,
+        0.7267
+      ],
+      "alignment_now": 43.2,
+      "alignment_adjusted": [
+        51.2,
+        54.57,
+        57.85
+      ],
+      "countries_under_now": 145,
+      "countries_securely_under": 142,
+      "no_longer_secure": [
+        "ATG",
+        "IRN",
+        "JPN"
+      ],
+      "newly_under": []
+    },
+    "ANXIETY": {
+      "trials_have": 537,
+      "missing": [
+        267.9,
+        350.6,
+        450.1
+      ],
+      "coverage": [
+        0.544,
+        0.605,
+        0.6672
+      ],
+      "alignment_now": 33.14,
+      "alignment_adjusted": [
+        37.14,
+        40.54,
+        43.37
+      ],
+      "countries_under_now": 148,
+      "countries_securely_under": 143,
+      "no_longer_secure": [
+        "AUS",
+        "CHN",
+        "IRN",
+        "JPN",
+        "THA"
+      ],
+      "newly_under": [
+        "ECU",
+        "MYS"
+      ]
+    },
+    "ASTHMA": {
+      "trials_have": 1509,
+      "missing": [
+        749.0,
+        947.0,
+        1145.0
+      ],
+      "coverage": [
+        0.5686,
+        0.6144,
+        0.6683
+      ],
+      "alignment_now": 37.27,
+      "alignment_adjusted": [
+        41.31,
+        44.81,
+        48.59
+      ],
+      "countries_under_now": 129,
+      "countries_securely_under": 125,
+      "no_longer_secure": [
+        "BRA",
+        "CHN",
+        "IRN",
+        "THA"
+      ],
+      "newly_under": [
+        "ARE",
+        "COL"
+      ]
+    },
+    "BREAST_CA": {
+      "trials_have": 5868,
+      "missing": [
+        3205.9,
+        4249.2,
+        5295.2
+      ],
+      "coverage": [
+        0.5257,
+        0.58,
+        0.6467
+      ],
+      "alignment_now": 46.12,
+      "alignment_adjusted": [
+        47.67,
+        50.65,
+        54.05
+      ],
+      "countries_under_now": 137,
+      "countries_securely_under": 135,
+      "no_longer_secure": [
+        "IRN",
+        "JPN"
+      ],
+      "newly_under": [
+        "ARG"
+      ]
+    },
+    "CERVIX_CA": {
+      "trials_have": 958,
+      "missing": [
+        685.7,
+        919.6,
+        1155.7
+      ],
+      "coverage": [
+        0.4532,
+        0.5102,
+        0.5828
+      ],
+      "alignment_now": 34.67,
+      "alignment_adjusted": [
+        32.88,
+        35.27,
+        38.1
+      ],
+      "countries_under_now": 146,
+      "countries_securely_under": 143,
+      "no_longer_secure": [
+        "IRN",
+        "ISL",
+        "LUX"
+      ],
+      "newly_under": [
+        "EGY",
+        "KEN"
+      ]
+    },
+    "CIRRHOSIS": {
+      "trials_have": 838,
+      "missing": [
+        749.7,
+        1070.0,
+        1411.8
+      ],
+      "coverage": [
+        0.3725,
+        0.4392,
+        0.5278
+      ],
+      "alignment_now": 40.41,
+      "alignment_adjusted": [
+        48.01,
+        51.2,
+        52.49
+      ],
+      "countries_under_now": 136,
+      "countries_securely_under": 132,
+      "no_longer_secure": [
+        "ATG",
+        "IND",
+        "IRN",
+        "THA"
+      ],
+      "newly_under": [
+        "MDA",
+        "MYS"
+      ]
+    },
+    "COLORECTAL_CA": {
+      "trials_have": 3426,
+      "missing": [
+        2124.5,
+        2921.4,
+        3721.2
+      ],
+      "coverage": [
+        0.4793,
+        0.5398,
+        0.6172
+      ],
+      "alignment_now": 57.11,
+      "alignment_adjusted": [
+        61.52,
+        63.96,
+        66.37
+      ],
+      "countries_under_now": 150,
+      "countries_securely_under": 146,
+      "no_longer_secure": [
+        "CHN",
+        "IRN",
+        "JPN",
+        "NZL"
+      ],
+      "newly_under": [
+        "LTU",
+        "MYS",
+        "PAN",
+        "SVK",
+        "TUR"
+      ]
+    },
+    "CONGENITAL": {
+      "trials_have": 553,
+      "missing": [
+        200.2,
+        249.9,
+        301.3
+      ],
+      "coverage": [
+        0.6473,
+        0.6887,
+        0.7342
+      ],
+      "alignment_now": 25.92,
+      "alignment_adjusted": [
+        28.56,
+        29.5,
+        30.49
+      ],
+      "countries_under_now": 149,
+      "countries_securely_under": 142,
+      "no_longer_secure": [
+        "ATG",
+        "BRA",
+        "CHN",
+        "EST",
+        "IRN",
+        "ISL",
+        "LUX"
+      ],
+      "newly_under": []
+    },
+    "COPD": {
+      "trials_have": 1636,
+      "missing": [
+        757.1,
+        977.9,
+        1198.1
+      ],
+      "coverage": [
+        0.5773,
+        0.6259,
+        0.6836
+      ],
+      "alignment_now": 35.62,
+      "alignment_adjusted": [
+        44.24,
+        49.42,
+        54.15
+      ],
+      "countries_under_now": 128,
+      "countries_securely_under": 125,
+      "no_longer_secure": [
+        "BRA",
+        "IRN",
+        "JPN"
+      ],
+      "newly_under": [
+        "KEN",
+        "PAK"
+      ]
+    },
+    "DEPRESSION": {
+      "trials_have": 1303,
+      "missing": [
+        610.5,
+        785.4,
+        960.2
+      ],
+      "coverage": [
+        0.5757,
+        0.6239,
+        0.681
+      ],
+      "alignment_now": 34.27,
+      "alignment_adjusted": [
+        44.63,
+        48.64,
+        52.6
+      ],
+      "countries_under_now": 142,
+      "countries_securely_under": 139,
+      "no_longer_secure": [
+        "CHN",
+        "IRN",
+        "JPN"
+      ],
+      "newly_under": [
+        "MWI"
+      ]
+    },
+    "DIAB": {
+      "trials_have": 5801,
+      "missing": [
+        3345.2,
+        4276.6,
+        5218.4
+      ],
+      "coverage": [
+        0.5264,
+        0.5756,
+        0.6343
+      ],
+      "alignment_now": 39.46,
+      "alignment_adjusted": [
+        45.53,
+        49.94,
+        54.48
+      ],
+      "countries_under_now": 133,
+      "countries_securely_under": 130,
+      "no_longer_secure": [
+        "CHN",
+        "IRN",
+        "JPN"
+      ],
+      "newly_under": [
+        "ARE",
+        "MDA"
+      ]
+    },
+    "DIARR": {
+      "trials_have": 335,
+      "missing": [
+        165.9,
+        213.6,
+        261.7
+      ],
+      "coverage": [
+        0.5614,
+        0.6106,
+        0.6688
+      ],
+      "alignment_now": 16.35,
+      "alignment_adjusted": [
+        18.05,
+        22.56,
+        27.28
+      ],
+      "countries_under_now": 136,
+      "countries_securely_under": 114,
+      "no_longer_secure": [
+        "ATG",
+        "BHR",
+        "BIH",
+        "BRN",
+        "CYP",
+        "EST",
+        "HRV",
+        "IRN",
+        "ISL",
+        "KWT",
+        "LTU",
+        "LUX",
+        "LVA",
+        "MDA",
+        "MKD",
+        "MLT",
+        "NZL",
+        "QAT",
+        "SGP",
+        "SRB",
+        "SVN",
+        "THA"
+      ],
+      "newly_under": []
+    },
+    "HEPATITIS": {
+      "trials_have": 745,
+      "missing": [
+        478.9,
+        629.2,
+        782.5
+      ],
+      "coverage": [
+        0.4877,
+        0.5421,
+        0.6087
+      ],
+      "alignment_now": 40.46,
+      "alignment_adjusted": [
+        47.61,
+        51.03,
+        54.73
+      ],
+      "countries_under_now": 142,
+      "countries_securely_under": 136,
+      "no_longer_secure": [
+        "ATG",
+        "BRA",
+        "CHN",
+        "IRN",
+        "ISL",
+        "JPN"
+      ],
+      "newly_under": [
+        "CHL",
+        "PHL"
+      ]
+    },
+    "HHD": {
+      "trials_have": 5,
+      "missing": [
+        1.0,
+        1.4,
+        1.8
+      ],
+      "coverage": [
+        0.7402,
+        0.7864,
+        0.8362
+      ],
+      "alignment_now": 10.99,
+      "alignment_adjusted": [
+        11.99,
+        12.31,
+        12.67
+      ],
+      "countries_under_now": 180,
+      "countries_securely_under": 176,
+      "no_longer_secure": [
+        "ATG",
+        "IRN",
+        "ISL",
+        "LUX"
+      ],
+      "newly_under": []
+    },
+    "HIV": {
+      "trials_have": 1605,
+      "missing": [
+        443.2,
+        547.7,
+        656.2
+      ],
+      "coverage": [
+        0.7098,
+        0.7456,
+        0.7836
+      ],
+      "alignment_now": 39.48,
+      "alignment_adjusted": [
+        40.82,
+        42.95,
+        44.6
+      ],
+      "countries_under_now": 134,
+      "countries_securely_under": 106,
+      "no_longer_secure": [
+        "ATG",
+        "BGR",
+        "BHR",
+        "BIH",
+        "BRN",
+        "CHN",
+        "COM",
+        "CYP",
+        "CZE",
+        "EST",
+        "HRV",
+        "HUN",
+        "IND",
+        "IRN",
+        "ISL",
+        "KWT",
+        "LBN",
+        "LTU",
+        "LUX",
+        "MKD",
+        "MLT",
+        "NOR",
+        "PSE",
+        "QAT",
+        "SVK",
+        "SVN",
+        "SYR",
+        "VUT"
+      ],
+      "newly_under": [
+        "MWI"
+      ]
+    },
+    "IHD": {
+      "trials_have": 1955,
+      "missing": [
+        1359.5,
+        1752.6,
+        2149.4
+      ],
+      "coverage": [
+        0.4763,
+        0.5273,
+        0.5898
+      ],
+      "alignment_now": 42.99,
+      "alignment_adjusted": [
+        49.01,
+        52.27,
+        55.86
+      ],
+      "countries_under_now": 132,
+      "countries_securely_under": 128,
+      "no_longer_secure": [
+        "CHN",
+        "IRN",
+        "JPN",
+        "THA"
+      ],
+      "newly_under": [
+        "BIH",
+        "LBN"
+      ]
+    },
+    "KIDNEY": {
+      "trials_have": 3159,
+      "missing": [
+        1794.7,
+        2248.5,
+        2698.4
+      ],
+      "coverage": [
+        0.5393,
+        0.5842,
+        0.6377
+      ],
+      "alignment_now": 39.27,
+      "alignment_adjusted": [
+        47.01,
+        50.33,
+        53.9
+      ],
+      "countries_under_now": 127,
+      "countries_securely_under": 122,
+      "no_longer_secure": [
+        "BRA",
+        "CHN",
+        "IRN",
+        "JPN",
+        "THA"
+      ],
+      "newly_under": [
+        "ARM",
+        "PRY"
+      ]
+    },
+    "LIVER_CA": {
+      "trials_have": 1469,
+      "missing": [
+        1203.0,
+        1737.1,
+        2277.3
+      ],
+      "coverage": [
+        0.3921,
+        0.4582,
+        0.5498
+      ],
+      "alignment_now": 57.84,
+      "alignment_adjusted": [
+        63.15,
+        64.88,
+        67.09
+      ],
+      "countries_under_now": 142,
+      "countries_securely_under": 139,
+      "no_longer_secure": [
+        "CHN",
+        "IRN",
+        "JPN"
+      ],
+      "newly_under": [
+        "ARG",
+        "BIH",
+        "MDA",
+        "SAU"
+      ]
+    },
+    "LRI": {
+      "trials_have": 1107,
+      "missing": [
+        596.4,
+        738.9,
+        880.6
+      ],
+      "coverage": [
+        0.557,
+        0.5997,
+        0.6499
+      ],
+      "alignment_now": 23.47,
+      "alignment_adjusted": [
+        24.45,
+        27.54,
+        30.87
+      ],
+      "countries_under_now": 123,
+      "countries_securely_under": 117,
+      "no_longer_secure": [
+        "ATG",
+        "CYP",
+        "IRN",
+        "ISL",
+        "LUX",
+        "SVN"
+      ],
+      "newly_under": [
+        "PER"
+      ]
+    },
+    "LUNG_CA": {
+      "trials_have": 7477,
+      "missing": [
+        4404.4,
+        5844.9,
+        7311.0
+      ],
+      "coverage": [
+        0.5056,
+        0.5613,
+        0.6293
+      ],
+      "alignment_now": 54.02,
+      "alignment_adjusted": [
+        63.68,
+        70.34,
+        76.03
+      ],
+      "countries_under_now": 137,
+      "countries_securely_under": 131,
+      "no_longer_secure": [
+        "ATG",
+        "BRA",
+        "COM",
+        "IRN",
+        "JPN",
+        "THA"
+      ],
+      "newly_under": [
+        "NER",
+        "SRB"
+      ]
+    },
+    "MALARIA": {
+      "trials_have": 266,
+      "missing": [
+        66.8,
+        97.1,
+        130.7
+      ],
+      "coverage": [
+        0.6706,
+        0.7327,
+        0.7994
+      ],
+      "alignment_now": 32.11,
+      "alignment_adjusted": [
+        29.83,
+        30.41,
+        31.01
+      ],
+      "countries_under_now": 53,
+      "countries_securely_under": 33,
+      "no_longer_secure": [
+        "BOL",
+        "BWA",
+        "CPV",
+        "CRI",
+        "DOM",
+        "ECU",
+        "GTM",
+        "HND",
+        "IRN",
+        "KOR",
+        "MEX",
+        "MYS",
+        "NIC",
+        "OMN",
+        "PAN",
+        "PHL",
+        "SAU",
+        "STP",
+        "SWZ",
+        "VUT"
+      ],
+      "newly_under": [
+        "MOZ"
+      ]
+    },
+    "MATERNAL": {
+      "trials_have": 396,
+      "missing": [
+        187.3,
+        244.5,
+        304.2
+      ],
+      "coverage": [
+        0.5656,
+        0.6182,
+        0.6789
+      ],
+      "alignment_now": 20.02,
+      "alignment_adjusted": [
+        20.98,
+        25.45,
+        27.15
+      ],
+      "countries_under_now": 150,
+      "countries_securely_under": 130,
+      "no_longer_secure": [
+        "ATG",
+        "AUT",
+        "BGR",
+        "BIH",
+        "CYP",
+        "EST",
+        "HRV",
+        "IND",
+        "IRL",
+        "ISL",
+        "JPN",
+        "LTU",
+        "LUX",
+        "LVA",
+        "MKD",
+        "MLT",
+        "NZL",
+        "SVK",
+        "SVN",
+        "SYC"
+      ],
+      "newly_under": [
+        "ZAF"
+      ]
+    },
+    "MEASLES": {
+      "trials_have": 19,
+      "missing": [
+        6.7,
+        9.7,
+        12.7
+      ],
+      "coverage": [
+        0.599,
+        0.662,
+        0.7391
+      ],
+      "alignment_now": 12.05,
+      "alignment_adjusted": [
+        9.01,
+        10.01,
+        11.21
+      ],
+      "countries_under_now": 137,
+      "countries_securely_under": 77,
+      "no_longer_secure": [
+        "ALB",
+        "ARE",
+        "ARM",
+        "AUS",
+        "AUT",
+        "BEL",
+        "BGR",
+        "BHR",
+        "BLR",
+        "BRA",
+        "BWA",
+        "CAN",
+        "CYP",
+        "CZE",
+        "DEU",
+        "DNK",
+        "ECU",
+        "EST",
+        "FIN",
+        "FJI",
+        "FRA",
+        "GBR",
+        "GEO",
+        "IRL",
+        "IRN",
+        "ISR",
+        "ITA",
+        "JOR",
+        "JPN",
+        "KAZ",
+        "KGZ",
+        "KOR",
+        "KWT",
+        "LKA",
+        "LTU",
+        "MDA",
+        "MKD",
+        "MLT",
+        "MNG",
+        "MUS",
+        "MYS",
+        "NLD",
+        "NOR",
+        "NZL",
+        "OMN",
+        "POL",
+        "PRT",
+        "PRY",
+        "PSE",
+        "QAT",
+        "ROU",
+        "RUS",
+        "SAU",
+        "SGP",
+        "SRB",
+        "SWE",
+        "SYC",
+        "TTO",
+        "TUN",
+        "VEN"
+      ],
+      "newly_under": []
+    },
+    "MENING": {
+      "trials_have": 126,
+      "missing": [
+        65.0,
+        88.1,
+        111.6
+      ],
+      "coverage": [
+        0.5303,
+        0.5885,
+        0.6597
+      ],
+      "alignment_now": 17.45,
+      "alignment_adjusted": [
+        18.93,
+        19.83,
+        20.87
+      ],
+      "countries_under_now": 144,
+      "countries_securely_under": 119,
+      "no_longer_secure": [
+        "ATG",
+        "BGR",
+        "BHR",
+        "BIH",
+        "BRN",
+        "CHE",
+        "CYP",
+        "EST",
+        "GRC",
+        "HRV",
+        "IND",
+        "IRL",
+        "IRN",
+        "ISL",
+        "JPN",
+        "LTU",
+        "LUX",
+        "LVA",
+        "MKD",
+        "MLT",
+        "NOR",
+        "NZL",
+        "QAT",
+        "SVN",
+        "SYC"
+      ],
+      "newly_under": [
+        "MWI",
+        "UGA",
+        "ZWE"
+      ]
+    },
+    "NEON": {
+      "trials_have": 489,
+      "missing": [
+        186.3,
+        259.0,
+        334.7
+      ],
+      "coverage": [
+        0.5936,
+        0.6537,
+        0.7241
+      ],
+      "alignment_now": 22.49,
+      "alignment_adjusted": [
+        27.29,
+        33.87,
+        38.01
+      ],
+      "countries_under_now": 131,
+      "countries_securely_under": 125,
+      "no_longer_secure": [
+        "ATG",
+        "CYP",
+        "IND",
+        "IRN",
+        "LUX",
+        "SVN"
+      ],
+      "newly_under": [
+        "MWI"
+      ]
+    },
+    "NTD": {
+      "trials_have": 247,
+      "missing": [
+        132.4,
+        169.7,
+        208.3
+      ],
+      "coverage": [
+        0.5424,
+        0.5928,
+        0.651
+      ],
+      "alignment_now": 36.6,
+      "alignment_adjusted": [
+        37.32,
+        42.79,
+        48.23
+      ],
+      "countries_under_now": 134,
+      "countries_securely_under": 93,
+      "no_longer_secure": [
+        "ALB",
+        "ARE",
+        "ARM",
+        "ATG",
+        "AUT",
+        "BGR",
+        "BHR",
+        "BIH",
+        "BLR",
+        "CYP",
+        "CZE",
+        "DNK",
+        "EST",
+        "GEO",
+        "GRC",
+        "HRV",
+        "HUN",
+        "IRL",
+        "IRN",
+        "ISL",
+        "KOR",
+        "KWT",
+        "LBN",
+        "LTU",
+        "LUX",
+        "LVA",
+        "MDA",
+        "MKD",
+        "MLT",
+        "NOR",
+        "NZL",
+        "POL",
+        "PRT",
+        "QAT",
+        "ROU",
+        "SRB",
+        "SVK",
+        "SVN",
+        "SWE",
+        "UKR",
+        "URY"
+      ],
+      "newly_under": [
+        "LBR",
+        "VNM"
+      ]
+    },
+    "PROSTATE_CA": {
+      "trials_have": 2667,
+      "missing": [
+        1175.2,
+        1531.8,
+        1893.2
+      ],
+      "coverage": [
+        0.5848,
+        0.6352,
+        0.6941
+      ],
+      "alignment_now": 51.87,
+      "alignment_adjusted": [
+        53.6,
+        55.48,
+        57.5
+      ],
+      "countries_under_now": 151,
+      "countries_securely_under": 149,
+      "no_longer_secure": [
+        "IND",
+        "JPN"
+      ],
+      "newly_under": []
+    },
+    "RTI": {
+      "trials_have": 6,
+      "missing": [
+        0.6,
+        0.8,
+        1.1
+      ],
+      "coverage": [
+        0.8439,
+        0.8829,
+        0.9143
+      ],
+      "alignment_now": 5.45,
+      "alignment_adjusted": [
+        6.58,
+        6.95,
+        7.42
+      ],
+      "countries_under_now": 181,
+      "countries_securely_under": 177,
+      "no_longer_secure": [
+        "ATG",
+        "EST",
+        "ISL",
+        "LUX"
+      ],
+      "newly_under": []
+    },
+    "SELF_HARM": {
+      "trials_have": 486,
+      "missing": [
+        182.3,
+        252.5,
+        343.7
+      ],
+      "coverage": [
+        0.5858,
+        0.6581,
+        0.7273
+      ],
+      "alignment_now": 21.29,
+      "alignment_adjusted": [
+        23.33,
+        25.35,
+        27.54
+      ],
+      "countries_under_now": 163,
+      "countries_securely_under": 161,
+      "no_longer_secure": [
+        "ATG",
+        "IRN"
+      ],
+      "newly_under": [
+        "AFG"
+      ]
+    },
+    "SICKLE": {
+      "trials_have": 472,
+      "missing": [
+        139.3,
+        194.1,
+        251.0
+      ],
+      "coverage": [
+        0.6528,
+        0.7086,
+        0.7722
+      ],
+      "alignment_now": 16.17,
+      "alignment_adjusted": [
+        20.63,
+        26.36,
+        31.99
+      ],
+      "countries_under_now": 149,
+      "countries_securely_under": 102,
+      "no_longer_secure": [
+        "ALB",
+        "ARM",
+        "BGR",
+        "BIH",
+        "BLR",
+        "BRN",
+        "CHL",
+        "CYP",
+        "DNK",
+        "EST",
+        "FIN",
+        "FJI",
+        "GEO",
+        "GTM",
+        "HND",
+        "HRV",
+        "HUN",
+        "IRN",
+        "ISL",
+        "KAZ",
+        "KGZ",
+        "KOR",
+        "LTU",
+        "LUX",
+        "LVA",
+        "MDA",
+        "MKD",
+        "MLT",
+        "MNG",
+        "MYS",
+        "NIC",
+        "NOR",
+        "NZL",
+        "PNG",
+        "ROU",
+        "SGP",
+        "SLV",
+        "SRB",
+        "SVK",
+        "SVN",
+        "SWZ",
+        "SYC",
+        "THA",
+        "TKM",
+        "UKR",
+        "URY",
+        "VUT"
+      ],
+      "newly_under": [
+        "ZMB"
+      ]
+    },
+    "STOMACH_CA": {
+      "trials_have": 1571,
+      "missing": [
+        1130.3,
+        1588.8,
+        2058.2
+      ],
+      "coverage": [
+        0.4329,
+        0.4972,
+        0.5816
+      ],
+      "alignment_now": 51.34,
+      "alignment_adjusted": [
+        58.68,
+        60.13,
+        61.9
+      ],
+      "countries_under_now": 148,
+      "countries_securely_under": 143,
+      "no_longer_secure": [
+        "ATG",
+        "CHN",
+        "ISL",
+        "JPN",
+        "SWZ"
+      ],
+      "newly_under": [
+        "ARG",
+        "LVA",
+        "ROU"
+      ]
+    },
+    "STROKE": {
+      "trials_have": 3344,
+      "missing": [
+        1886.5,
+        2529.8,
+        3173.1
+      ],
+      "coverage": [
+        0.5131,
+        0.5693,
+        0.6393
+      ],
+      "alignment_now": 36.19,
+      "alignment_adjusted": [
+        46.36,
+        50.56,
+        52.67
+      ],
+      "countries_under_now": 133,
+      "countries_securely_under": 130,
+      "no_longer_secure": [
+        "CHN",
+        "IRN",
+        "THA"
+      ],
+      "newly_under": [
+        "ARM",
+        "BGR",
+        "COL",
+        "LBN",
+        "MYS"
+      ]
+    },
+    "TB": {
+      "trials_have": 428,
+      "missing": [
+        253.7,
+        369.2,
+        492.7
+      ],
+      "coverage": [
+        0.4649,
+        0.5368,
+        0.6278
+      ],
+      "alignment_now": 32.33,
+      "alignment_adjusted": [
+        37.3,
+        47.16,
+        49.52
+      ],
+      "countries_under_now": 131,
+      "countries_securely_under": 100,
+      "no_longer_secure": [
+        "ATG",
+        "AUT",
+        "BEL",
+        "BHR",
+        "CYP",
+        "CZE",
+        "EST",
+        "FIN",
+        "GRC",
+        "HRV",
+        "HUN",
+        "IND",
+        "IRL",
+        "IRN",
+        "ISL",
+        "ISR",
+        "JOR",
+        "KWT",
+        "LUX",
+        "LVA",
+        "MKD",
+        "MLT",
+        "NOR",
+        "NZL",
+        "OMN",
+        "PRI",
+        "PSE",
+        "QAT",
+        "SVK",
+        "SVN",
+        "SYC"
+      ],
+      "newly_under": [
+        "UKR"
+      ]
+    }
+  }
+}
