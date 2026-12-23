@@ -7,7 +7,7 @@ from ClinicalTrials.gov.
 
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import replace
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -192,9 +192,14 @@ def _enrolment_cohort_date(snapshot):
     return stamp[:10] if stamp else "unrecorded"
 
 
+@lru_cache(maxsize=96)
+def _country_scope(token: str, cause_code: str, start: int, end: int) -> pd.DataFrame:
+    return scope_for_years(_annual_cached(token), _who_cached(token), cause_code, start, end)
+
+
 def _scope(token: str, cause_code: str, start: int, end: int) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """All countries for the selected disease and years, and the burden-observed cohort."""
-    scope = scope_for_years(_annual_cached(token), _who_cached(token), cause_code, start, end)
+    """Return isolated copies because dashboard renderers add presentation fields."""
+    scope = _country_scope(token, cause_code, start, end).copy()
     if scope.empty:
         raise ValueError("No data are available for the selected scope")
     selected = scope[scope["burden_dalys"].fillna(0) > 0].copy()
@@ -380,21 +385,32 @@ TABLE_STYLE = dict(
 # ------------------------------------------------------------ resource planner
 
 @lru_cache(maxsize=2)
-def _facilities(_token: str) -> pd.DataFrame:
-    columns = ["nct_id", "cause_code", "year", "country_iso3", "facility_key", "anonymised",
-               "location_status", "overall_status", "facility", "city"]
-    if not FACILITIES_PATH.exists():
-        return pd.DataFrame(columns=columns)
+def _validate_facility_snapshot(_token: str) -> None:
     try:
         study_types = pd.read_parquet(FACILITIES_PATH, columns=["study_type"])
     except Exception as exc:
         raise RuntimeError(
             "The facility snapshot is legacy/unfiltered. Run `python -m py.ctgov` before planning."
         ) from exc
-    if set(study_types["study_type"].dropna().astype(str).str.upper()) != {"INTERVENTIONAL"}:
+    types = {str(value).upper() for value in study_types["study_type"].dropna().unique()}
+    if types != {"INTERVENTIONAL"}:
         raise RuntimeError("Planning requires a fully rebuilt INTERVENTIONAL-only facility snapshot.")
+
+
+@lru_cache(maxsize=6)
+def _facilities(token: str, cause: str = "", protocol: str = "") -> pd.DataFrame:
+    columns = ["nct_id", "cause_code", "year", "country_iso3", "facility_key", "anonymised",
+               "location_status", "overall_status", "facility", "city"]
+    if not FACILITIES_PATH.exists():
+        return pd.DataFrame(columns=columns)
+    _validate_facility_snapshot(token)
+    filters = []
+    if cause:
+        filters.append([("cause_code", "==", cause)])
+    if protocol:
+        filters.append([("nct_id", "==", protocol)])
     try:
-        frame = pd.read_parquet(FACILITIES_PATH, columns=columns)
+        frame = pd.read_parquet(FACILITIES_PATH, columns=columns, filters=filters or None)
         mask = frame["anonymised"].eq(False) & frame["facility_key"].notna()
         keys = frame.loc[mask, "facility_key"].unique()
         canonical = {}
@@ -815,15 +831,17 @@ def trial_evidence_content() -> list:
 
 
 @lru_cache(maxsize=3)
-def _enrolment_source(cause_code: str, _mtime: int, _taxonomy_mtime: int) -> dict:
-    snapshot = read_enrolment(cause_code)
+def _raw_enrolment_source(cause_code: str, _mtime: int) -> dict:
+    return read_enrolment(cause_code)
+
+
+@lru_cache(maxsize=3)
+def _enrolment_source(cause_code: str, mtime: int, _taxonomy_mtime: int) -> dict:
+    raw = _raw_enrolment_source(cause_code, mtime)
     narrower = taxonomy().get(cause_code, frozenset())
-    for row in snapshot["records"]:
-        row["classifications"] = classifications(cause_code, row, narrower)
-    snapshot["classification_counts"] = dict(Counter(
-        term for row in snapshot["records"] if row["interventional"] for term in row["classifications"]
-    ))
-    return snapshot
+    records = [{**row, "classifications": classifications(cause_code, row, narrower)} for row in raw["records"]]
+    counts = Counter(term for row in records if row["interventional"] for term in row["classifications"])
+    return {**raw, "records": records, "classification_counts": dict(counts)}
 
 
 @lru_cache(maxsize=4)
@@ -923,7 +941,10 @@ initial_cause = DISEASE_GROUPS[0][1][0]
 year_marks = {year: str(year) for year in range(FIRST_YEAR, CURRENT_YEAR - 2, 5)}
 year_marks[CURRENT_YEAR] = str(CURRENT_YEAR)
 
-app = Dash(__name__, title="Trial Equity Atlas", update_title="Recomputing…")
+app = Dash(
+    __name__, title="Trial Equity Atlas", update_title="Recomputing…",
+    meta_tags=[{"name": "viewport", "content": "width=device-width, initial-scale=1"}],
+)
 server = app.server
 
 
@@ -1418,32 +1439,31 @@ def render_dashboard(cause_code: str, years: list[int], extra_sites: int, strate
 
 @lru_cache(maxsize=48)
 def _trial_site_counts(token: str, cause_code: str, start: int, end: int) -> pd.Series:
-    rows = _facilities(token)
-    return listed_site_counts(rows[rows["overall_status"].ne("WITHDRAWN")], cause_code, max(start, end - 4), end)
+    rows = _facilities(token, cause_code)
+    return listed_site_counts(rows[rows["overall_status"].ne("WITHDRAWN")], cause_code, start, end)
 
 
 @lru_cache(maxsize=48)
-def _activation_screen(token, cause, start, end, protocol, facility_date, enrolment_stamp, classification_stamp):
-    statuses, _, enrolment_date = _planner_enrolment_evidence(cause, start, end, enrolment_stamp, classification_stamp)
+def _activation_screen(token, cause, start, end, protocol, facility_date, enrolment_stamp):
+    statuses, _, enrolment_date = _planner_enrolment_source(cause, enrolment_stamp)
     newer = statuses if facility_date and enrolment_date and enrolment_date > facility_date else None
-    return screen_sites(_facilities(token), cause, max(start, end - 4), end, protocol, newer), enrolment_date if newer else None
+    return screen_sites(_facilities(token, cause, protocol), cause, start, end, protocol, newer), enrolment_date if newer else None
 
 
-@lru_cache(maxsize=48)
-def _planner_enrolment_evidence(cause, start, end, stamp, classification_stamp):
+@lru_cache(maxsize=8)
+def _planner_enrolment_source(cause, stamp):
     if stamp is None:
-        return {}, Counter(), None
-    source = _enrolment_source(cause, stamp, classification_stamp)
+        return {}, {}, None
+    source = _raw_enrolment_source(cause, stamp)
     statuses = {}
-    counts = Counter()
+    counts_by_year = defaultdict(Counter)
     for row in source["records"]:
         if not row["interventional"]:
             continue
         if row["status"]:
             statuses[row["nct_id"]] = row["status"]
-        if start <= row["year"] <= end:
-            counts.update(row["observed"])
-    return statuses, counts, source.get("source_timestamp")
+        counts_by_year[row["year"]].update(row["observed"])
+    return statuses, dict(counts_by_year), source.get("source_timestamp")
 
 
 def _scenario_table(frame, *, filter_action="none"):
@@ -1493,7 +1513,7 @@ def _approved_budget_panel(cause, protocol, baseline, names, token):
             return None
         plan = plans[0]
         if re.fullmatch(r"NCT[0-9]{8}", plan.protocol.upper()):
-            facilities = _facilities(token)
+            facilities = _facilities(token, protocol=plan.protocol.upper())
             registered = set(facilities.loc[facilities["nct_id"].eq(plan.protocol.upper()), "country_iso3"].dropna())
             snapshot = enrolment_path(cause)
             if snapshot.exists():
@@ -1789,9 +1809,8 @@ def render_trial_plan(tab, cause_code, years, target, months, rate, budget, star
         facility_date, _ = _registry_provenance(token, cause_code)
         snapshot = enrolment_path(cause_code)
         enrolment_stamp = snapshot.stat().st_mtime_ns if snapshot.exists() else None
-        classification_stamp = taxonomy_stamp()
         screened, study_date = _activation_screen(
-            token, cause_code, start, end, protocol, facility_date, enrolment_stamp, classification_stamp,
+            token, cause_code, max(start, end - 4), end, protocol, facility_date, enrolment_stamp,
         )
     except (ValueError, RuntimeError) as exc:
         return title, html.P(str(exc), role="status")
@@ -1830,7 +1849,10 @@ def render_trial_plan(tab, cause_code, years, target, months, rate, budget, star
         ], className="plan-result-facts"),
     ], className="workflow-card plan-result")
 
-    _, historical, _ = _planner_enrolment_evidence(cause_code, start, end, enrolment_stamp, classification_stamp)
+    _, counts_by_year, _ = _planner_enrolment_source(cause_code, enrolment_stamp)
+    historical = Counter()
+    for year in range(start, end + 1):
+        historical.update(counts_by_year.get(year, {}))
     view = plan.set_index("country_iso3").join(pool)
     view = view[view["candidates"].gt(0)].copy()
     historical_total = sum(historical.values())
@@ -2271,7 +2293,7 @@ $$T = \\sum_c p_c \\ln(p_c / b_c) = {theil:.4f}, \\qquad U = {_fmt_share(under, 
             "| --- | --- | ---: | --- | ---: |", *rows,
         ]))
 
-    sites = _trial_site_counts(token, cause_code, start, end)
+    sites = _trial_site_counts(token, cause_code, max(start, end - 4), end)
     in_cohort = sites.reindex(selected["country_iso3"], fill_value=0)
     text.append(f"**Trial planning evidence.** {int(in_cohort.sum()):,} distinct named {cause_name} facilities across "
                 f"{int((in_cohort > 0).sum()):,} countries with measured burden for {_years_label(start, end)}.")

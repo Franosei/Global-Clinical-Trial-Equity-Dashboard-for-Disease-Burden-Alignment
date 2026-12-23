@@ -31,7 +31,7 @@ body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(
 .bar-brand { font-family: var(--serif); font-size: 19px; font-weight: 600; letter-spacing: -0.01em; white-space: nowrap; }
 .bar-field { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .bar-label { font-family: var(--mono); font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--ink2); }
-.bar-disease { width: 330px; flex: none; }
+.bar-disease { width: clamp(220px, 26vw, 330px); flex: none; }
 .bar-years { flex: 1 1 360px; max-width: 560px; }
 .bar-field-head { display: flex; align-items: baseline; gap: 10px; }
 .years-label { font-family: var(--mono); font-size: 11px; color: var(--ink); cursor: help; }
@@ -184,6 +184,9 @@ body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(
 
 .table-block { margin: 0 0 18px; padding-bottom: 16px; }
 .table-block .fig-head { margin-bottom: 12px; }
+.dash-table-container, .dash-graph, .planner-chart { min-width: 0; max-width: 100%; }
+.dash-table-container .dash-spreadsheet-container { overscroll-behavior-x: contain; }
+.dash-table-container .previous-next-container { flex-wrap: wrap; }
 .plan-excluded { margin-top: 12px; font-size: 11px; color: var(--ink2); line-height: 1.5; }
 .dash-spreadsheet-container .dash-spreadsheet-inner input:not([type=radio]):not([type=checkbox]) { font-family: var(--mono); font-size: 11px; }
 .export, .dash-table-container .previous-next-container button, .dash-table-container .previous-next-container input {
@@ -233,8 +236,10 @@ body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(
 .methods-section { padding: 18px 24px 22px; scroll-margin-top: calc(var(--bar-h) + 56px); }
 .methods-section h3 { font-family: var(--serif); font-size: 26px; font-weight: 400; letter-spacing: -0.01em; margin: 0 0 8px; }
 .methods-note { font-family: var(--mono); font-size: 11px; color: var(--ink2); }
-.methods-md { font-size: 14px; line-height: 1.75; color: var(--ink); max-width: 860px; }
-.methods-md table { border-collapse: collapse; margin: 14px 0; font-size: 13px; }
+.methods-md { font-size: 14px; line-height: 1.75; color: var(--ink); max-width: min(100%, 860px); overflow-wrap: anywhere; }
+.methods-md table { display: block; width: max-content; max-width: 100%; overflow-x: auto;
+  border-collapse: collapse; margin: 14px 0; font-size: 13px; overflow-wrap: normal; }
+.methods-md pre { max-width: 100%; overflow-x: auto; }
 .methods-md th, .methods-md td { border-bottom: 1px solid var(--grid); padding: 7px 14px 7px 0; text-align: left; }
 .methods-md th { font-family: var(--mono); font-weight: 500; font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink2); border-bottom-color: var(--ink); }
 .methods-md code { font-family: var(--mono); font-size: 12px; background: var(--wash); padding: 1px 5px; }
@@ -251,24 +256,28 @@ body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(
 
 /* ---------------------------------------------------------------- responsive */
 @media (max-width: 1200px) {
-  .ledger-5 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .ledger-5 .ledger-item:nth-child(4) { border-left: 0; }
-  .ledger-5 .ledger-item:nth-child(n+4) { border-top: 1px solid var(--line); }
   .planner-controls { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .planner-field:nth-child(4) { border-left: 0; }
   .planner-field:nth-child(n+4) { border-top: 1px solid var(--line); }
-  .spread-2-1 { grid-template-columns: minmax(0, 1fr); }
+  .control-bar { gap: 20px; }
   .bar-updated { display: none; }
 }
 @media (max-width: 960px) {
-  /* The bar wraps onto two rows; only the chapter tabs stay pinned. */
-  .control-bar { position: static; height: auto; flex-wrap: wrap; gap: 10px 20px; padding: 12px 0; }
-  .bar-brand { flex: 1 1 100%; }
-  .bar-disease { width: 100%; flex: 1 1 260px; }
-  .bar-years { flex: 1 1 260px; max-width: none; }
-  .bar-meta { margin-left: 0; }
+  .control-bar { position: relative; height: auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas: 'brand meta' 'disease years'; gap: 10px 20px; padding: 10px 0 14px; }
+  .bar-brand { grid-area: brand; }
+  .bar-disease { grid-area: disease; width: 100%; }
+  .bar-years { grid-area: years; max-width: none; }
+  .bar-meta { grid-area: meta; justify-self: end; margin-left: 0; }
+  .refresh-message:not(:empty) { z-index: 1; width: min(240px, 75vw); white-space: normal;
+    padding: 6px 8px; background: var(--card); border: 1px solid var(--rule); border-radius: 6px; }
   .chapters { top: 0; }
   .methods-nav { top: 56px; }
+  .methods-section { scroll-margin-top: 58px; }
+  .ledger-5 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .ledger-5 .ledger-item:nth-child(4) { border-left: 0; }
+  .ledger-5 .ledger-item:nth-child(n+4) { border-top: 1px solid var(--line); }
+  .spread-2-1 { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 760px) {
   .ledger-5, .ledger-4, .ledger-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -281,8 +290,9 @@ body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(
   .instrument + .instrument, .planner-field + .planner-field { border-top: 1px solid var(--line); }
   .methods-layout { grid-template-columns: minmax(0, 1fr); }
   .methods-nav { position: static; margin-bottom: 14px; }
-  .chapters { gap: 0 16px; overflow-x: auto; flex-wrap: nowrap; }
-  .chapter { font-size: 13px !important; }
+  .chapters { display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+  .chapters > .chapter, .explore-tabs > .chapter { display: grid; place-items: center; min-height: 44px;
+    padding: 7px 4px !important; font-size: 13px !important; line-height: 1.2; text-align: center; }
   .fig, .aside, .table-block, .methods-section { padding: 14px 14px 8px; }
   .roadmap-head { display: none; }
   .roadmap-row { grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 14px 0; }
@@ -425,16 +435,49 @@ body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(
 }
 .decision-requirements { margin: 15px 0 0; background: transparent; }
 .decision-protocol { margin: 0; }
-.explore-tabs { display: flex !important; overflow-x: auto; gap: 0 18px; border-bottom: 1px solid var(--line) !important; }
+.explore-tabs { display: flex !important; flex-wrap: wrap; gap: 0 18px; border-bottom: 1px solid var(--line) !important; }
+.chapter:focus-visible, .text-button:focus-visible { outline: 2px solid var(--prussian); outline-offset: -2px; }
+.activation-controls fieldset { min-inline-size: 0; margin: 0; border: 1px solid var(--line); border-radius: 8px; }
 
-@media (max-width: 1050px) {
-  .plan-inputs { grid-template-columns: minmax(0, 1fr); gap: 0; }
+@media (max-width: 900px) {
+  .plan-inputs { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .plan-inputs > .workflow-card { margin-bottom: 6px; }
+}
+@media (max-width: 760px) {
+  .explore-tabs { display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+  .decision-options label, .money-input, .text-button, .workflow-action { min-height: 44px; }
+  .money-input { font-size: 16px; }
+  .bar-select .Select-control { height: 44px !important; }
+  .bar-select .Select-value, .bar-select .Select-placeholder, .bar-select .Select-input { line-height: 42px !important; height: 42px; }
+  .bar-select .Select-value-label, .bar-select input { font-size: 16px !important; }
+  .year-slider { padding: 11px 12px 18px !important; }
+  .year-slider .rc-slider-handle { width: 24px !important; height: 24px !important; margin-top: -11px !important; }
+  .year-slider .rc-slider-mark-text:nth-child(2n) { display: none; }
+  .dash-table-container .export, .dash-table-container .previous-next-container button { min-height: 40px; min-width: 40px; }
 }
 @media (max-width: 560px) {
+  body { font-size: 15px; }
+  .atlas { --gutter: 12px; padding-bottom: 32px; }
+  .control-bar { grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: 'brand meta' 'disease disease' 'years years'; gap: 6px 8px; padding-bottom: 8px; }
+  .freshness-badge { display: none; }
+  .chapter-page { padding-top: 14px; }
+  .workflow-header { margin: 2px 0 14px; }
+  .workflow-intro { font-size: 15px; }
+  .fig, .aside, .table-block, .methods-section, .workflow-card, .workflow-disclosure { padding-inline: 12px; }
+  .ledger-item { padding: 10px; }
   .plan-result { grid-template-columns: minmax(0, 1fr); gap: 15px; }
-  .plan-fields { grid-template-columns: minmax(0, 1fr); }
-  .plan-fields .planner-field + .planner-field { padding-top: 8px; border-top: 1px solid var(--line); }
-  .causal-node strong { font-size: 12px; }
-  .causal-node { padding: 5px; }
-  .decision-options { gap: 5px; }
+  .plan-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: start; }
+  .plan-fields .planner-field:last-child { grid-column: span 2; }
+  .decision-options { display: grid; gap: 6px; }
+  .decision-compare { display: grid; text-align: center; gap: 4px; }
+  .causal-figure { --dag-gap: 22px; }
+  .causal-baseline:has(+ .causal-assignment) { margin-inline: auto; }
+  .causal-branch { height: var(--dag-gap); }
+  .causal-branch::before { left: 50%; height: 100%; }
+  .causal-branch::after, .causal-node::before { display: none; }
+  .causal-pathway { grid-template-columns: minmax(0, 1fr); }
+  .causal-node { min-height: 48px; }
+  .causal-node:not(:last-child)::after { content: '↓'; inset: 100% auto auto 50%; height: var(--dag-gap);
+    transform: translateX(-50%); font-size: 16px; line-height: var(--dag-gap); }
 }
