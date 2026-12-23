@@ -191,7 +191,9 @@ def validate_snapshots() -> ValidationReport:
         gap = json.loads(gap_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         gap = {}
-    uncited = sorted(key for key, item in gap.get("evidence", {}).items() if not item.get("source"))
+    evidence = gap.get("evidence", {})
+    uncited = sorted(key for key, item in evidence.items() if not item.get("source"))
+    unsourced = sorted(key for key, item in evidence.items() if item.get("source") and item.get("unsourced"))
     current = bool(gap) and gap_path.stat().st_mtime >= GOLD_PATH.stat().st_mtime
     if not gap:
         detail = "No estimate of trials in other registries; run python -m py.registry_gap"
@@ -201,9 +203,10 @@ def validate_snapshots() -> ValidationReport:
         overall = gap["by_cause"]["ALL"]
         detail = (f"About {overall['missing'][1]:,.0f} trials (90% range {overall['missing'][0]:,.0f} to "
                   f"{overall['missing'][2]:,.0f}) are estimated to be registered outside ClinicalTrials.gov"
-                  + (f"; registry totals without a cited source: {', '.join(uncited)} (py/registry_gap.py, EVIDENCE)"
-                     if uncited else ""))
-    add("Trials in other registries", current and not uncited, detail, warning=True)
+                  + (f"; no published source for: {', '.join(uncited)}" if uncited else "")
+                  + (f"; figures still uncited for: {', '.join(unsourced)}" if unsourced else "")
+                  + (" (py/registry_gap.py, EVIDENCE)" if uncited or unsourced else ""))
+    add("Trials in other registries", current and not uncited and not unsourced, detail, warning=True)
     dalys = pd.to_numeric(who["dalys"], errors="coerce")
     add("Finite non-negative burden", bool(np.isfinite(dalys).all() and (dalys >= 0).all()),
         f"{who['country_iso3'].nunique()} countries; {who['year'].nunique()} estimate years")

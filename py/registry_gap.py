@@ -41,6 +41,7 @@ SEED = 20261223
 PRIOR_TRIALS = 10.0
 SECURE = 0.95
 ALL = "ALL"
+ESTIMATED_REGISTRY = "Other registries (estimated)"
 # Dashboard trials 2000-2019 / all interventional ClinicalTrials.gov trials 2000-2019: the share of
 # registered interventional trials that fall in the 33 tracked diseases.
 DISEASE_SHARE = 64401 / 245999
@@ -59,37 +60,77 @@ TIER_AFRICA = "C: Africa-wide total, country split assumed"
 TIER_EUROPE = "C: regional range"
 TIER_D = "D: no registry evidence, assumed 0-50%"
 
-# Every registry figure the model uses. ``source`` must cite the published total; validation warns
-# while any is missing.
+# Every registry figure the model uses. ``source`` cites the published figures; ``assumed`` names the ranges
+# that are judgement around them; ``unsourced`` names figures presented as measurements that still lack a
+# citation. Validation warns while any entry has no source or an unsourced figure.
+NEJM_2016 = ("Zarin DA, Tse T, Williams RJ, Rajakannan T. Update on Trial Registration 11 Years after the ICMJE "
+             "Policy Was Established. N Engl J Med. doi:10.1056/NEJMsr1601330 (trials on two registries: 14% for "
+             "India, 29.1% for Germany, 0.5% for Iran)")
+SABERWAL_2024 = "Saberwal, J Biosci 2024 (size of each registry)"
+WHO_OBSERVATORY = ("WHO Global Observatory on Health R&D (totals: China 80,333, Japan 57,754, "
+                   "against 157,618 for the USA)")
 EVIDENCE = {
+    "SHARE": dict(registry="ClinicalTrials.gov",
+                  figure="64,401 dashboard trials of 245,999 interventional trials started 2000-2019 (26%)",
+                  source="ClinicalTrials.gov analysis (245,999 interventional trials started 2000-2019)",
+                  assumed=None, unsourced=None),
     "IND": dict(registry="Clinical Trials Registry - India (CTRI)",
                 figure="98,000-106,000 registrations by the end of the window, less 22,000-32,000 before it; "
-                       "60-77% interventional; 10-18% also on ClinicalTrials.gov", source=None),
+                       "60-77% interventional; 10-18% also on ClinicalTrials.gov",
+                source="Frontiers in Pharmacology (21,739 trials in 2020); Indian J Med Ethics (59,532 in 2023); "
+                       "CTRI (123,503, latest count); " + NEJM_2016,
+                assumed="the end-of-window range of 98,000-106,000 lies between the 2023 and latest counts; "
+                        "the overlap range of 10-18% is set around the published 14%",
+                unsourced="interventional share of 60-77%"),
     "CHN": dict(registry="Chinese Clinical Trial Registry (ChiCTR) and other Chinese registration",
-                figure="all Chinese trials are 2.2-4.5 times the ClinicalTrials.gov count", source=None),
+                figure="all Chinese trials are 2.2-4.5 times the ClinicalTrials.gov count",
+                source="medRxiv preprint (5,841 domestic randomised trials on ChiCTR in 2023, 1,817 on "
+                       "ClinicalTrials.gov); " + WHO_OBSERVATORY,
+                assumed="the 2.2-4.5 multiplier range is set around the published ratios", unsourced=None),
     "JPN": dict(registry="Japanese registries (jRCT, UMIN-CTR, JAPIC, JMACCT)",
-                figure="all Japanese trials are 3-7 times the ClinicalTrials.gov count", source=None),
+                figure="all Japanese trials are 3-7 times the ClinicalTrials.gov count",
+                source=WHO_OBSERVATORY,
+                assumed="the 3-7 multiplier range is set around the published total", unsourced=None),
     "IRN": dict(registry="Iranian Registry of Clinical Trials (IRCT)",
-                figure="15,000-25,000 trials in the window; 85-100% interventional; 0.5% overlap", source=None),
+                figure="15,000-25,000 trials in the window; 85-100% interventional; 0.5% overlap",
+                source=NEJM_2016, assumed=None,
+                unsourced="15,000-25,000 trials in the window; 85-100% interventional"),
     "BRA": dict(registry="Brazilian Clinical Trials Registry (ReBEC)",
-                figure="14,783 records; 35-60% in the window; 80-95% interventional; 5-30% overlap", source=None),
+                figure="14,783 records; 35-60% in the window; 80-95% interventional; 5-30% overlap",
+                source=SABERWAL_2024,
+                assumed="share in the window, interventional share and overlap ranges", unsourced=None),
     "THA": dict(registry="Thai Clinical Trials Registry (TCTR)",
-                figure="9,329 records; 40-65% in the window; 75-95% interventional; 5-30% overlap", source=None),
+                figure="9,329 records; 40-65% in the window; 75-95% interventional; 5-30% overlap",
+                source=SABERWAL_2024,
+                assumed="share in the window, interventional share and overlap ranges", unsourced=None),
     "KOR": dict(registry="Clinical Research Information Service (CRIS)",
-                figure="10,000 records; 35-50% in the window; 55-75% interventional; 5-30% overlap", source=None),
+                figure="10,000 records; 35-50% in the window; 55-75% interventional; 5-30% overlap",
+                source=None, assumed="share in the window, interventional share and overlap ranges",
+                unsourced="10,000 records"),
     "DEU": dict(registry="German Clinical Trials Register (DRKS)",
                 figure="16,726 records; 40-60% in the window; 45-65% interventional; 25-33% overlap; "
-                       "plus 5-30% of the ClinicalTrials.gov count for EU-only drug trials", source=None),
+                       "plus 5-30% of the ClinicalTrials.gov count for EU-only drug trials",
+                source=SABERWAL_2024 + "; " + NEJM_2016,
+                assumed="share in the window and interventional share; the overlap range of 25-33% is set "
+                        "around the published 29.1%; the EU-only drug-trial addition", unsourced=None),
     "AUS/NZL": dict(registry="Australian New Zealand Clinical Trials Registry (ANZCTR)",
                     figure="25,584 records; 28-42% in the window; 75-92% interventional; 5-20% overlap; "
-                           "split 85% Australia, 15% New Zealand", source=None),
+                           "split 85% Australia, 15% New Zealand",
+                    source=SABERWAL_2024,
+                    assumed="share in the window, interventional share, overlap and the country split",
+                    unsourced=None),
     "AFRICA": dict(registry="Pan African Clinical Trials Registry (PACTR)",
                    figure="4,659 records; 45-65% in the window; 90-100% interventional; 2-15% overlap; "
-                          "30-70% Egypt, the rest split by ClinicalTrials.gov activity", source=None),
+                          "30-70% Egypt, the rest split by ClinicalTrials.gov activity",
+                   source=SABERWAL_2024,
+                   assumed="share in the window, interventional share, overlap and the country split",
+                   unsourced=None),
     "EUROPE": dict(registry="EU Clinical Trials Register and CTIS",
-                   figure="all trials are 1.1-1.6 times the ClinicalTrials.gov count (assumed)", source=None),
+                   figure="all trials are 1.1-1.6 times the ClinicalTrials.gov count",
+                   source=None, assumed="the whole range", unsourced=None),
     "USA": dict(registry="ClinicalTrials.gov",
-                figure="0-6% of US trials are registered elsewhere only", source=None),
+                figure="0-6% of US trials are registered elsewhere only",
+                source=None, assumed="the whole range", unsourced=None),
 }
 
 
@@ -239,6 +280,31 @@ def estimate(have: pd.Series, by_cause: pd.DataFrame, burden: pd.DataFrame, seed
         tables.append(table.assign(cause_code=cause))
     frame = pd.concat(tables, ignore_index=True)
     return frame[["cause_code", *frame.columns.drop("cause_code")]], summaries
+
+
+def estimated_activity(path: Path = OUT_PATH, exclude_countries=()) -> pd.DataFrame:
+    """Middle estimate of missing placements as activity rows, spread evenly over the window's years.
+
+    The rows share the trial-activity schema, so the dashboard adds them to registry counts. Countries in
+    ``exclude_countries`` already have their other registries imported and get no estimate.
+    """
+    from .global_health_sources import DISEASE_PATTERNS
+
+    columns = ["country_iso3", "year", "cause_code", "cause_name", "phase", "study_type", "trial_sites",
+               "study_country_placements", "registry", "withdrawn_excluded"]
+    if not path.exists():
+        return pd.DataFrame(columns=columns)
+    frame = pd.read_parquet(path, columns=["cause_code", "country_iso3", "missing_mid"])
+    frame = frame[(frame["cause_code"] != ALL) & (frame["missing_mid"] > 0)
+                  & ~frame["country_iso3"].isin(list(exclude_countries))]
+    years = list(range(WINDOW[0], WINDOW[1] + 1))
+    rows = frame.loc[frame.index.repeat(len(years))].reset_index(drop=True)
+    rows["year"] = years * len(frame)
+    rows["trial_sites"] = rows["missing_mid"] / len(years)
+    rows["study_country_placements"] = rows["trial_sites"]
+    rows["cause_name"] = rows["cause_code"].map(lambda code: DISEASE_PATTERNS.get(code, (code,))[0])
+    return rows.assign(phase="Not recorded", study_type="INTERVENTIONAL", registry=ESTIMATED_REGISTRY,
+                       withdrawn_excluded=True)[columns]
 
 
 def run(out_path: Path = OUT_PATH, summary_path: Path = SUMMARY_PATH) -> dict:

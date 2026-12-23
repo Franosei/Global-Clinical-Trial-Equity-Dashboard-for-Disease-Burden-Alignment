@@ -59,3 +59,30 @@ def test_disease_tables_cover_only_countries_with_burden():
     assert stroke["trials_have"].sum() == by_cause["STROKE"].sum()
     np.testing.assert_allclose(stroke["equity_now"], (stroke["trials_have"] / stroke["trials_have"].sum())
                                / stroke["burden_share"])
+
+
+def test_estimate_becomes_activity_rows_spread_over_the_window(tmp_path):
+    path = tmp_path / "gap.parquet"
+    pd.DataFrame({"cause_code": ["ALL", "STROKE", "STROKE", "TB"], "country_iso3": ["IND", "IND", "CHN", "NGA"],
+                  "missing_mid": [999.0, 50.0, 25.0, 0.0]}).to_parquet(path)
+    rows = registry_gap.estimated_activity(path)
+    years = range(registry_gap.WINDOW[0], registry_gap.WINDOW[1] + 1)
+    assert set(rows["year"]) == set(years)
+    assert rows.groupby("country_iso3")["trial_sites"].sum().to_dict() == {"CHN": 25.0, "IND": 50.0}
+    assert (rows["registry"] == registry_gap.ESTIMATED_REGISTRY).all()
+    assert (rows["study_type"] == "INTERVENTIONAL").all()
+    # Countries whose registries are already imported get no estimate.
+    assert set(registry_gap.estimated_activity(path, exclude_countries=("IND",))["country_iso3"]) == {"CHN"}
+
+
+def test_dashboard_counts_include_the_estimate_but_the_forecast_does_not():
+    import app
+
+    token = app._snapshot_token()
+    combined = app._annual_cached.__wrapped__(token)
+    registry_only = app._registry_annual_cached.__wrapped__(token)
+    assert registry_gap.ESTIMATED_REGISTRY not in set(registry_only["registry"])
+    if app.REGISTRY_GAP_PATH.exists():
+        estimated = combined[combined["registry"] == registry_gap.ESTIMATED_REGISTRY]
+        assert len(estimated) and estimated["year"].between(*registry_gap.WINDOW).all()
+        assert len(combined) == len(registry_only) + len(estimated)

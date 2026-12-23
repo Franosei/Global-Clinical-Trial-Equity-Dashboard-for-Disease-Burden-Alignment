@@ -9,67 +9,98 @@
   "secure_probability": 0.95,
   "disease_share": 0.26179374712905334,
   "registry_data_timestamp": "2026-12-22T10:00:05",
-  "computed_at": "2026-12-23T13:31:30+00:00",
+  "computed_at": "2026-12-23T14:18:53+00:00",
   "evidence": {
+    "SHARE": {
+      "registry": "ClinicalTrials.gov",
+      "figure": "64,401 dashboard trials of 245,999 interventional trials started 2000-2019 (26%)",
+      "source": "ClinicalTrials.gov analysis (245,999 interventional trials started 2000-2019)",
+      "assumed": null,
+      "unsourced": null
+    },
     "IND": {
       "registry": "Clinical Trials Registry - India (CTRI)",
       "figure": "98,000-106,000 registrations by the end of the window, less 22,000-32,000 before it; 60-77% interventional; 10-18% also on ClinicalTrials.gov",
-      "source": null
+      "source": "Frontiers in Pharmacology (21,739 trials in 2020); Indian J Med Ethics (59,532 in 2023); CTRI (123,503, latest count); Zarin DA, Tse T, Williams RJ, Rajakannan T. Update on Trial Registration 11 Years after the ICMJE Policy Was Established. N Engl J Med. doi:10.1056/NEJMsr1601330 (trials on two registries: 14% for India, 29.1% for Germany, 0.5% for Iran)",
+      "assumed": "the end-of-window range of 98,000-106,000 lies between the 2023 and latest counts; the overlap range of 10-18% is set around the published 14%",
+      "unsourced": "interventional share of 60-77%"
     },
     "CHN": {
       "registry": "Chinese Clinical Trial Registry (ChiCTR) and other Chinese registration",
       "figure": "all Chinese trials are 2.2-4.5 times the ClinicalTrials.gov count",
-      "source": null
+      "source": "medRxiv preprint (5,841 domestic randomised trials on ChiCTR in 2023, 1,817 on ClinicalTrials.gov); WHO Global Observatory on Health R&D (totals: China 80,333, Japan 57,754, against 157,618 for the USA)",
+      "assumed": "the 2.2-4.5 multiplier range is set around the published ratios",
+      "unsourced": null
     },
     "JPN": {
       "registry": "Japanese registries (jRCT, UMIN-CTR, JAPIC, JMACCT)",
       "figure": "all Japanese trials are 3-7 times the ClinicalTrials.gov count",
-      "source": null
+      "source": "WHO Global Observatory on Health R&D (totals: China 80,333, Japan 57,754, against 157,618 for the USA)",
+      "assumed": "the 3-7 multiplier range is set around the published total",
+      "unsourced": null
     },
     "IRN": {
       "registry": "Iranian Registry of Clinical Trials (IRCT)",
       "figure": "15,000-25,000 trials in the window; 85-100% interventional; 0.5% overlap",
-      "source": null
+      "source": "Zarin DA, Tse T, Williams RJ, Rajakannan T. Update on Trial Registration 11 Years after the ICMJE Policy Was Established. N Engl J Med. doi:10.1056/NEJMsr1601330 (trials on two registries: 14% for India, 29.1% for Germany, 0.5% for Iran)",
+      "assumed": null,
+      "unsourced": "15,000-25,000 trials in the window; 85-100% interventional"
     },
     "BRA": {
       "registry": "Brazilian Clinical Trials Registry (ReBEC)",
       "figure": "14,783 records; 35-60% in the window; 80-95% interventional; 5-30% overlap",
-      "source": null
+      "source": "Saberwal, J Biosci 2024 (size of each registry)",
+      "assumed": "share in the window, interventional share and overlap ranges",
+      "unsourced": null
     },
     "THA": {
       "registry": "Thai Clinical Trials Registry (TCTR)",
       "figure": "9,329 records; 40-65% in the window; 75-95% interventional; 5-30% overlap",
-      "source": null
+      "source": "Saberwal, J Biosci 2024 (size of each registry)",
+      "assumed": "share in the window, interventional share and overlap ranges",
+      "unsourced": null
     },
     "KOR": {
       "registry": "Clinical Research Information Service (CRIS)",
       "figure": "10,000 records; 35-50% in the window; 55-75% interventional; 5-30% overlap",
-      "source": null
+      "source": null,
+      "assumed": "share in the window, interventional share and overlap ranges",
+      "unsourced": "10,000 records"
     },
     "DEU": {
       "registry": "German Clinical Trials Register (DRKS)",
       "figure": "16,726 records; 40-60% in the window; 45-65% interventional; 25-33% overlap; plus 5-30% of the ClinicalTrials.gov count for EU-only drug trials",
-      "source": null
+      "source": "Saberwal, J Biosci 2024 (size of each registry); Zarin DA, Tse T, Williams RJ, Rajakannan T. Update on Trial Registration 11 Years after the ICMJE Policy Was Established. N Engl J Med. doi:10.1056/NEJMsr1601330 (trials on two registries: 14% for India, 29.1% for Germany, 0.5% for Iran)",
+      "assumed": "share in the window and interventional share; the overlap range of 25-33% is set around the published 29.1%; the EU-only drug-trial addition",
+      "unsourced": null
     },
     "AUS/NZL": {
       "registry": "Australian New Zealand Clinical Trials Registry (ANZCTR)",
       "figure": "25,584 records; 28-42% in the window; 75-92% interventional; 5-20% overlap; split 85% Australia, 15% New Zealand",
-      "source": null
+      "source": "Saberwal, J Biosci 2024 (size of each registry)",
+      "assumed": "share in the window, interventional share, overlap and the country split",
+      "unsourced": null
     },
     "AFRICA": {
       "registry": "Pan African Clinical Trials Registry (PACTR)",
       "figure": "4,659 records; 45-65% in the window; 90-100% interventional; 2-15% overlap; 30-70% Egypt, the rest split by ClinicalTrials.gov activity",
-      "source": null
+      "source": "Saberwal, J Biosci 2024 (size of each registry)",
+      "assumed": "share in the window, interventional share, overlap and the country split",
+      "unsourced": null
     },
     "EUROPE": {
       "registry": "EU Clinical Trials Register and CTIS",
-      "figure": "all trials are 1.1-1.6 times the ClinicalTrials.gov count (assumed)",
-      "source": null
+      "figure": "all trials are 1.1-1.6 times the ClinicalTrials.gov count",
+      "source": null,
+      "assumed": "the whole range",
+      "unsourced": null
     },
     "USA": {
       "registry": "ClinicalTrials.gov",
       "figure": "0-6% of US trials are registered elsewhere only",
-      "source": null
+      "source": null,
+      "assumed": "the whole range",
+      "unsourced": null
     }
   },
   "by_cause": {

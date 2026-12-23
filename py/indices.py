@@ -183,7 +183,8 @@ def scope_for_years(ct: pd.DataFrame, who: pd.DataFrame, cause_code: str, start:
     burden = burden_for_years(who[who["cause_code"] == cause_code], start, end)
     burden = burden[burden["country_iso3"].isin(VALID_COUNTRY_ISO3)].set_index("country_iso3")
     out = burden.join(trials, how="outer").reset_index()
-    out["trial_sites"] = out["trial_sites"].fillna(0).astype(int)
+    # Estimated activity from other registries is fractional per year; round the summed count.
+    out["trial_sites"] = out["trial_sites"].fillna(0).round().astype(int)
     out["study_country_placements"] = out["trial_sites"]
     out["cause_code"] = cause_code
     out["year_start"], out["year_end"] = start, end

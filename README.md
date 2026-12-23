@@ -52,11 +52,27 @@ All trial activity comes from ClinicalTrials.gov. Many trials are registered onl
 - the Pan African Clinical Trials Registry (PACTR);
 - the EU Clinical Trials Register and CTIS.
 
-Those trials are missing from this dataset. Trial counts are therefore likely to be underestimated for countries in Africa, Asia, Europe and elsewhere outside the United States. As a result, the dashboard can overestimate how far a country falls short of its share of disease burden. Treat a low Equity Ratio as a prompt to check local registries, not as proof that few trials take place there. The undercount is likely largest in countries with a strong national registry, such as India and China.
+Those trials are missing from the registry data. Counted alone, trial activity would be underestimated for countries in Africa, Asia, Europe and elsewhere outside the United States, so the dashboard would overestimate how far those countries fall short of their share of disease burden. The undercount is likely largest in countries with a strong national registry, such as India and China. For trials starting between 2021 and 2025, the dashboard therefore adds an estimate of the missing trials, described below. Other years count registry records only, and the dashboard says so. Treat a low Equity Ratio as a prompt to check local registries, not as proof that few trials take place there.
 
 #### Estimated trials in other registries
 
-`py/registry_gap.py` estimates how many trials starting between 2021 and 2025 are missing, country by country, and how the comparison changes when they are added. It does not add records: the main dashboard figures still count ClinicalTrials.gov only.
+`py/registry_gap.py` estimates how many trials starting between 2021 and 2025 are missing, country by country, and how the comparison changes when they are added.
+
+**The estimate changes the dashboard's decisions.** Each country's middle estimate is added to its 2021–2025 counts, spread evenly across those years, and is labelled *Other registries (estimated)*. It flows through to:
+
+- the headline figures;
+- the map, the largest gaps, the scatter and the equity bands;
+- the country table, which shows the estimated part of each count;
+- the portfolio scenarios;
+- the methods example;
+- the trial planner's country priorities and the approved-protocol allocation.
+
+Some parts still use registry records only:
+
+- **Facility shortlists and site screening,** because other registries do not list facilities in a comparable form.
+- **The activity forecast,** because adding trials to 2021–2025 alone would look like growth.
+
+If a WHO ICTRP export is imported, India and China receive no estimate, so their CTRI and ChiCTR trials are not counted twice.
 
 For each country, the estimated number of missing trials is:
 
@@ -74,19 +90,37 @@ The model draws each input 20,000 times from a range, with a fixed seed so that 
 | C | EU and EEA countries, United Kingdom | One regional range: 10–60% more trials than ClinicalTrials.gov holds |
 | D | All other countries | No registry evidence: 0–50% more trials, assumed |
 
-Tier C and D ranges are judgement, not measurement. The registry figures behind each tier are listed in `EVIDENCE` in `py/registry_gap.py`. Validation warns until each one cites its published source.
+Tier C and D ranges are judgement, not measurement. Trial counts by country and the WHO burden figures come from this repository. The published figures are:
 
-Other registries do not list facilities in a comparable form, so the estimate changes country activity only. Site screening and planning are unchanged.
+| Used for | Figure | Source |
+|---|---|---|
+| Share of all trials in the 33 diseases (26%) | 245,999 interventional trials started 2000–2019, of which the dashboard holds 64,401 | ClinicalTrials.gov analysis |
+| India, 2020 | 21,739 trials | Frontiers in Pharmacology |
+| India, 2023 | 59,532 trials | Indian J Med Ethics |
+| India, latest | 123,503 trials | Clinical Trials Registry - India |
+| China, 2023 | 5,841 domestic randomised trials on its own registry, 1,817 on ClinicalTrials.gov | medRxiv preprint |
+| China and Japan totals | 80,333 and 57,754, against 157,618 for the USA | WHO Global Observatory on Health R&D |
+| Africa, Brazil, Australia, Thailand, Germany | Size of each registry | Saberwal, J Biosci 2024 |
+| Trials on two registries | 14% for India, 29.1% for Germany, 0.5% for Iran | Zarin et al., [Update on Trial Registration 11 Years after the ICMJE Policy Was Established](https://doi.org/10.1056/NEJMsr1601330), NEJM |
+
+The ranges drawn around these figures, such as the share of a registry's records that start in the window, are judgement. `EVIDENCE` in `py/registry_gap.py` lists, for each registry, its sources, its assumed ranges and any figure still without a citation.
+
+Validation warns while any figure lacks a source. These still lack one:
+
+- Iran's 15,000–25,000 trials;
+- South Korea's 10,000 records;
+- India's interventional share;
+- the European and United States ranges, which are wholly assumed.
 
 The dashboard works one disease at a time. Each country's missing trials are therefore split across diseases in proportion to that country's own disease mix on ClinicalTrials.gov. The mix is shrunk towards the global mix by 10 pseudo-trials, so a country with few or no trials receives a plausible mix. Burden comes from the same WHO estimates. Per-disease placements and the countries compared match the dashboard's own 2021–2025 figures, so "today" values equal the dashboard's.
 
-The Overview chapter's **Trials registered elsewhere** panel shows the following for the selected disease:
+Decisions use the middle estimate. The Overview chapter's **Trials registered elsewhere** panel shows the uncertainty around it for the selected disease:
 
 - the equity ratio today and with other registries, for the fifteen highest-burden countries;
 - the estimated number of missing placements and the adjusted alignment score;
 - how many under-represented countries remain under-represented in at least 95% of simulations.
 
-A table lists every country with its ranges, its chance of being under-represented and its evidence tier. The headline text reports that chance for the country with the widest gap.
+A table lists every country with its ranges, its chance of being under-represented and its evidence tier. The headline text gives the number of estimated placements included and the widest-gap country's chance of being under-represented.
 
 Across all diseases, the estimate adds about 39,000 trials (90% range 30,000 to 48,000) to the 48,596 counted. Alignment rises from 39 to 43 (range 40 to 47). Of 127 countries under-represented today, 123 remain so with at least 95% probability. Brazil, China, Iran and Thailand are no longer certain to be under-represented.
 

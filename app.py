@@ -42,6 +42,7 @@ from py.global_health_sources import DISEASE_GROUPS, DISEASE_PATTERNS
 from py.indices import MIN_EXPECTED_PLACEMENTS, scope_for_years
 from py.live import read_status, refresh
 from py.registries import ICTRP_PATH, load_trial_activity
+from py.registry_gap import ESTIMATED_REGISTRY, estimated_activity
 from py.methods import display_math, sections as methods_sections
 from py.trial_evidence import (
     DIMENSIONS, STOPPED, comparable_demographics, evidence_snapshot, reconciled_review_sites, reviewed_evidence,
@@ -113,7 +114,34 @@ def _snapshot_token() -> str:
 
 
 @lru_cache(maxsize=2)
-def _annual_cached(_token: str) -> pd.DataFrame:
+def _annual_cached(token: str) -> pd.DataFrame:
+    """Registry activity plus the middle estimate of trials registered only in other registries.
+
+    Countries whose other registries are already imported from WHO ICTRP get no estimate, so nothing is
+    counted twice.
+    """
+    frame = _registry_annual_cached(token)
+    imported = _ictrp_home_countries() if ICTRP_PATH.exists() else ()
+    estimate = estimated_activity(REGISTRY_GAP_PATH, imported)
+    return pd.concat([frame, estimate], ignore_index=True) if len(estimate) and len(frame) else frame
+
+
+def _ictrp_home_countries() -> tuple[str, ...]:
+    return tuple((CFG.get("ictrp", {}).get("source_registers") or {}).values())
+
+
+@lru_cache(maxsize=128)
+def _estimated_placements(token: str, cause: str, start: int, end: int) -> pd.Series:
+    """Estimated placements in other registries per country, for a disease and year range."""
+    annual = _annual_cached(token)
+    rows = annual[annual["registry"].eq(ESTIMATED_REGISTRY) & annual["cause_code"].eq(cause)
+                  & annual["year"].between(start, end)]
+    return rows.groupby("country_iso3")["trial_sites"].sum()
+
+
+@lru_cache(maxsize=2)
+def _registry_annual_cached(_token: str) -> pd.DataFrame:
+    """Registry records only: ClinicalTrials.gov plus any imported WHO ICTRP activity."""
     if not CT_PATH.exists():
         return pd.DataFrame(columns=["country_iso3", "year", "cause_code", "trial_sites"])
     frame = load_trial_activity(CT_PATH, ICTRP_PATH)
@@ -183,12 +211,17 @@ def _and_join(items: list[str]) -> str:
     return " and ".join([", ".join(items[:-1]), items[-1]] if len(items) > 1 else items)
 
 
-def _missing_registry_notice() -> list:
-    """Warn that trials registered only outside ClinicalTrials.gov are missing from the counts."""
+def _missing_registry_notice(estimated: float = 0.0, window: list | None = None) -> list:
+    """Say how trials registered only outside ClinicalTrials.gov are handled."""
+    if estimated > 0 and window:
+        return [html.Div([html.B(f"≈{estimated:,.0f}"), html.Span(
+            f"Placements estimated to be registered only in other registries, {window[0]} to {window[1]}. "
+            "They change country counts but carry no facility detail. See Trials registered elsewhere."
+        )])]
     imported = "" if _missing_registries() else " other than the imported WHO ICTRP registries"
     return [html.Div([html.B("Other registries"), html.Span(
-        f"Trials registered only in registries{imported} are not counted, so activity outside the United "
-        "States is understated and gaps can look larger than they are. See Trials registered elsewhere."
+        f"Trials registered only in registries{imported} are not counted in these years, so activity "
+        "outside the United States is understated and gaps can look larger than they are."
     )])]
 
 
@@ -407,8 +440,10 @@ def _forecast_registry(_token: str) -> pd.DataFrame:
 @lru_cache(maxsize=32)
 def _activity_forecast(token: str, cause_code: str):
     context = registry_predictors(_forecast_registry(token), cause_code)
+    # Registry counts only: the other-registry estimate covers a single window, and adding it to those years
+    # alone would look like growth.
     return project_activity(
-        _annual_cached(token), cause_code, context, last_complete=CURRENT_YEAR - 1,
+        _registry_annual_cached(token), cause_code, context, last_complete=CURRENT_YEAR - 1,
         horizon=FORECAST_HORIZON, lookback=FORECAST_LOOKBACK,
     )
 
@@ -1101,7 +1136,7 @@ def exploration_tabs() -> dcc.Tabs:
                 figure_block(4, "Countries by equity band", "Count of countries in each band of the equity ratio, from critical (under half their fair share) to high (over double).", "er-distribution"),
             ], className="spread spread-1-1"),
             html.Div([
-                figure_block(None, "Trials registered elsewhere", "The fifteen highest-burden countries. Grey counts ClinicalTrials.gov only. Teal adds trials estimated to be registered only in other registries, with the 90% range as a band. The dotted line marks parity.", "registry-gap-chart", "Equity ratio (log scale)"),
+                figure_block(None, "Trials registered elsewhere", "The fifteen highest-burden countries. Grey counts ClinicalTrials.gov only. Teal adds trials estimated to be registered only in other registries, with the 90% range as a band; the dashboard's figures use the middle estimate. The dotted line marks parity.", "registry-gap-chart", "Equity ratio (log scale)"),
                 html.Aside([html.Div("Estimate, 2021 to 2025", className="aside-title"),
                             html.Div(id="registry-gap-readout", className="narrative")], className="aside"),
             ], className="spread spread-2-1"),
@@ -1361,7 +1396,9 @@ def render_registry_gap(cause_code: str, token: str):
         html.P(f"Covers trials starting {start} to {end}, whatever years are selected above. Missing trials are "
                "estimated by country from published registry totals and split across diseases using each "
                "country's disease mix. Ranges for many countries are assumed (see the evidence column). "
-               "Facilities in other registries are unknown, so site planning is unchanged.",
+               "The dashboard's figures, scenarios and country priorities use the middle estimate for these years. "
+               "Facilities in other registries are unknown, so facility shortlists and the forecast use registry "
+               "records only.",
                className="chapter-note"),
     ]
     table = rows.sort_values("burden_share", ascending=False).assign(
@@ -1406,6 +1443,11 @@ def render_dashboard(cause_code: str, years: list[int], extra_sites: int, strate
     zero_burden_count = int(scope.loc[scope["burden_dalys"].eq(0), "trial_sites"].sum())
     covered = int((selected["trial_sites"] > 0).sum())
     all_countries = len(selected)
+    estimated = _estimated_placements(token, cause_code, start, end)
+    estimated_total = float(estimated.reindex(selected["country_iso3"]).fillna(0).sum())
+    gap_frame, gap_summary = _registry_gap(token)
+    sites_detail = (f"Study–country pairs, ≈{estimated_total:,.0f} estimated in other registries"
+                    if estimated_total >= 0.5 else "Study–country pairs")
     align = alignment_score(selected["trial_share"], selected["burden_share"])
     underserved_burden = selected.loc[selected["equity_ratio_display"].lt(0.8), "burden_share"].sum()
     theil = theil_index(selected["trial_share"], selected["burden_share"])
@@ -1547,7 +1589,7 @@ def render_dashboard(cause_code: str, years: list[int], extra_sites: int, strate
         html.Div([html.B(quality_state.capitalize()), html.Span(quality_reason)]),
     ]
     quality.extend(_ictrp_quality(cause_code))
-    quality.extend(_missing_registry_notice())
+    quality.extend(_missing_registry_notice(estimated_total, gap_summary.get("window")))
     withdrawn = _legacy_withdrawn_placements(token, cause_code, start, end)
     if withdrawn:
         quality.append(html.Div([html.B(f"{withdrawn:,}"), html.Span(
@@ -1576,11 +1618,13 @@ def render_dashboard(cause_code: str, years: list[int], extra_sites: int, strate
     ]
     table = scenario[["country_iso3","trial_sites","burden_dalys","burden_rate_per_100k","trial_share","burden_share",
                       "who_data_quality","expected_placements","equity_ratio_display","sites_to_parity"]].copy()
+    table.insert(2, "estimated", table["country_iso3"].map(estimated).fillna(0).round().astype(int))
     table["sites_to_parity"] = table["sites_to_parity"].where(table["equity_ratio_display"].notna())
     table["burden_dalys"] = table["burden_dalys"].round(0)
     table["burden_rate_per_100k"] = table["burden_rate_per_100k"].round(1)
     table["expected_placements"] = table["expected_placements"].round(2)
-    table.columns = ["Country","Study–country placements","DALYs per year","DALYs per 100k","Trial share","Burden share",
+    table.columns = ["Country","Study–country placements","Of which estimated in other registries",
+                     "DALYs per year","DALYs per 100k","Trial share","Burden share",
                      "WHO data quality","Expected placements","Equity ratio","Placements to parity"]
     table["Trial share"] = table["Trial share"].map(lambda x: f"{x:.2%}")
     table["Burden share"] = table["Burden share"].map(lambda x: f"{x:.2%}")
@@ -1608,18 +1652,23 @@ def render_dashboard(cause_code: str, years: list[int], extra_sites: int, strate
             f"Ratios are withheld below {MIN_EXPECTED_PLACEMENTS} expected placements.")
     if withdrawn:
         dek += f" At least {withdrawn:,} withdrawn listings remain in these legacy activity totals."
-    gap, gap_summary = _registry_gap(token)
-    widest_gap = pd.DataFrame()
-    if total_sites > 0 and quality_state == "validated" and gap is not None:
-        widest_gap = gap[(gap["cause_code"] == cause_code) & (gap["country_iso3"] == widest["country_iso3"])]
-    if not widest_gap.empty:
-        chance = float(widest_gap["prob_under_represented"].iloc[0])
-        dek += (f" Counting trials estimated to be in other registries, {widest['country_name']} stays "
-                f"under-represented in {chance:.0%} of simulations ({gap_summary['window'][0]} to "
-                f"{gap_summary['window'][1]}).")
+    window = gap_summary.get("window")
+    if estimated_total >= 0.5 and window:
+        dek += (f" Counts include about {estimated_total:,.0f} placements estimated to be registered only in "
+                f"other registries, {window[0]} to {window[1]}.")
+        widest_gap = pd.DataFrame()
+        if total_sites > 0 and quality_state == "validated" and gap_frame is not None:
+            widest_gap = gap_frame[(gap_frame["cause_code"] == cause_code)
+                                   & (gap_frame["country_iso3"] == widest["country_iso3"])]
+        if not widest_gap.empty:
+            chance = float(widest_gap["prob_under_represented"].iloc[0])
+            dek += (f" Across that estimate's uncertainty, {widest['country_name']} is under-represented in "
+                    f"{chance:.0%} of simulations.")
+        if start < window[0] or end > window[1]:
+            dek += f" Years outside {window[0]} to {window[1]} count registry records only."
     else:
-        dek += (" Trials registered only outside ClinicalTrials.gov are not counted, so some gaps look larger "
-                "than they are.")
+        dek += (" Trials registered only outside ClinicalTrials.gov are not counted in these years, so some gaps "
+                "look larger than they are.")
     if quality_state == "not interpretable":
         empty = _base_figure()
         empty.add_annotation(text="Equity comparison withheld", x=.5, y=.5, xref="paper", yref="paper", showarrow=False)
@@ -1627,7 +1676,7 @@ def render_dashboard(cause_code: str, years: list[int], extra_sites: int, strate
         table["Placements to parity"] = None
         table = table.sort_values("Study–country placements", ascending=False)
         return (
-            f"{total_sites:,.0f}", "Study–country pairs", f"{covered}", "Countries with trial activity",
+            f"{total_sites:,.0f}", sites_detail, f"{covered}", "Countries with trial activity",
             "—", "Withheld", "—", "Withheld", "—", "Withheld",
             empty, empty, empty, empty, "—", "Withheld", "—", "Withheld", "—", empty, empty,
             quality, provenance, table.to_dict("records"), columns, badge, badge_class,
@@ -1635,7 +1684,7 @@ def render_dashboard(cause_code: str, years: list[int], extra_sites: int, strate
         )
 
     return (
-        f"{total_sites:,.0f}", "Study–country pairs",
+        f"{total_sites:,.0f}", sites_detail,
         f"{covered}", f"of {all_countries} with a burden estimate",
         f"{align:.0f}", "of 100; 100 is proportional",
         f"{underserved_burden:.0%}", "in countries with a reportable ratio below 0.8×",
