@@ -31,11 +31,10 @@ body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(
 .bar-brand { font-family: var(--serif); font-size: 19px; font-weight: 600; letter-spacing: -0.01em; white-space: nowrap; }
 .bar-field { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .bar-label { font-family: var(--mono); font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--ink2); }
-.bar-disease { width: clamp(220px, 26vw, 330px); flex: none; }
-.bar-years { flex: 1 1 360px; max-width: 560px; }
-.bar-field-head { display: flex; align-items: baseline; gap: 10px; }
-.bar-view { flex: none; cursor: help; }
-.view-choice label { margin: 4px 12px 0 0; font-size: 12px; white-space: nowrap; }
+.bar-disease { width: clamp(200px, 20vw, 300px); flex: none; }
+.bar-years { flex: 1 1 360px; min-width: 300px; max-width: 560px; }
+.bar-field-head { display: flex; align-items: baseline; gap: 10px; white-space: nowrap; }
+.bar-view { width: 165px; flex: none; }
 .years-label { font-family: var(--mono); font-size: 11px; color: var(--ink); cursor: help; }
 .years-label b { font-weight: 500; }
 .bar-select .Select-control { background: var(--card) !important; border: 1px solid var(--rule) !important; border-radius: 6px !important;
@@ -257,6 +256,21 @@ body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(
 ._dash-loading { font-family: var(--mono); color: var(--faint); }
 
 /* ---------------------------------------------------------------- responsive */
+@media (max-width: 1500px) { .bar-updated { display: none; } }
+/* Below this width the four controls no longer fit on one line without crushing the year slider, so the bar
+   becomes two rows: disease and data view, then the slider at full width. */
+@media (max-width: 1280px) {
+  .control-bar { position: relative; height: auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas: 'brand meta' 'disease view' 'years years'; gap: 10px 20px; padding: 10px 0 14px; }
+  .bar-brand { grid-area: brand; }
+  .bar-disease { grid-area: disease; width: 100%; }
+  .bar-view { grid-area: view; width: 100%; }
+  .bar-years { grid-area: years; max-width: none; min-width: 0; }
+  .bar-meta { grid-area: meta; justify-self: end; margin-left: 0; }
+  .chapters { top: 0; }
+  .methods-nav { top: 56px; }
+  .methods-section { scroll-margin-top: 58px; }
+}
 @media (max-width: 1200px) {
   .planner-controls { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .planner-field:nth-child(4) { border-left: 0; }
@@ -266,11 +280,11 @@ body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(
 }
 @media (max-width: 960px) {
   .control-bar { position: relative; height: auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-areas: 'brand meta' 'disease years' 'view view'; gap: 10px 20px; padding: 10px 0 14px; }
+    grid-template-areas: 'brand meta' 'disease view' 'years years'; gap: 10px 20px; padding: 10px 0 14px; }
   .bar-brand { grid-area: brand; }
   .bar-disease { grid-area: disease; width: 100%; }
-  .bar-years { grid-area: years; max-width: none; }
-  .bar-view { grid-area: view; }
+  .bar-years { grid-area: years; max-width: none; min-width: 0; }
+  .bar-view { grid-area: view; width: 100%; }
   .bar-meta { grid-area: meta; justify-self: end; margin-left: 0; }
   .refresh-message:not(:empty) { z-index: 1; width: min(240px, 75vw); white-space: normal;
     padding: 6px 8px; background: var(--card); border: 1px solid var(--rule); border-radius: 6px; }
@@ -462,7 +476,7 @@ body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(
   body { font-size: 15px; }
   .atlas { --gutter: 12px; padding-bottom: 32px; }
   .control-bar { grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: 'brand meta' 'disease disease' 'years years'; gap: 6px 8px; padding-bottom: 8px; }
+    grid-template-areas: 'brand meta' 'disease disease' 'view view' 'years years'; gap: 6px 8px; padding-bottom: 8px; }
   .freshness-badge { display: none; }
   .chapter-page { padding-top: 14px; }
   .workflow-header { margin: 2px 0 14px; }

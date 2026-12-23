@@ -1219,9 +1219,9 @@ app.layout = html.Div(
                                 tooltip={"placement": "bottom", "always_visible": False}, className="year-slider"),
             ], className="bar-field bar-years"),
             html.Div([
-                html.Span("Data view", className="bar-label"),
-                dcc.RadioItems(id="data-view", options=[{"label": view, "value": view} for view in DATA_VIEWS],
-                               value=DEFAULT_VIEW, inline=True, className="choice view-choice"),
+                html.Label("Data view", htmlFor="data-view", className="bar-label"),
+                dcc.Dropdown(id="data-view", options=[{"label": view, "value": view} for view in DATA_VIEWS],
+                             value=DEFAULT_VIEW, clearable=False, searchable=False, className="bar-select"),
             ], className="bar-field bar-view",
                title="Observed: registry records only, the reproducible baseline. Coverage-adjusted: adds an "
                      "estimate of trials registered only in other registries, 2021 to 2025, for exploratory "
