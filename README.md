@@ -53,14 +53,28 @@ Many trials in India and China are registered only in the Clinical Trials Regist
 The import counts ICTRP records alongside ClinicalTrials.gov using the same rules:
 
 - **Registries:** only the registers listed under `ictrp.source_registers` in `config/sources.yaml` are kept.
-- **No double counting:** any record that is itself a ClinicalTrials.gov record, or that names an NCT number among its identifiers, is dropped, because ClinicalTrials.gov already counts it.
+- **No double counting of linked trials:** a record is dropped when it is itself a ClinicalTrials.gov record, when it names an NCT number among its identifiers, or when a ClinicalTrials.gov record cites its CTRI or ChiCTR number. ClinicalTrials.gov already counts these trials.
 - **Same study rules:** only interventional, non-withdrawn records count, and diseases are matched with the same matcher, using the registered condition text.
 - **Year:** each record is dated by its enrolment start, or by its registration date when no start is given.
 - **Missing country:** a record that lists no country is assigned to its registry's home country.
 
 ICTRP records carry no facility list. They add country activity only, never facility capacity. `data/clean/ictrp_provenance.json` records the input file and the date WHO processed it, along with counts of the records kept and dropped by reason. The dashboard credits WHO ICTRP and shows that date, as WHO's terms of use require. Those terms also prohibit commercial use of ICTRP data.
 
-Some cross-registered trials do not cite their NCT number. ICTRP counts can therefore include a small number of studies that ClinicalTrials.gov also counts.
+#### Unlinked duplicates
+
+Some trials are registered in both places without either record citing the other. `py/registry_overlap.py` estimates how many, without removing any records:
+
+1. **Candidates.** Each retained ICTRP trial is compared with the ClinicalTrials.gov studies of the same disease in the registry's home country that started within one year of it.
+2. **Score.** Title similarity must reach 0.65 before the sponsor, the enrolment target and the start year count towards a match. Large sponsors run many sister trials, so a shared sponsor alone means little. A trial is flagged when its best candidate scores at least 0.6.
+3. **Chance matches.** The same scoring runs against decoy studies that started two to four years earlier or later. A decoy window is as wide as the matching window, so its flag rate estimates how many flags arise by chance, including sister trials from the same sponsor programme.
+4. **Recall.** Registry-linked pairs are known duplicates. Scoring them with the link ignored shows the share of real duplicates the matcher finds.
+5. **Estimate.** Estimated duplicates equal flags minus expected chance flags, divided by recall. The 95% interval comes from bootstrapping over trials and linked pairs. With fewer than 10 linked pairs, recall cannot be measured, so the result is reported as a lower bound.
+
+The dashboard's data-quality panel shows the estimate for the selected disease. The provenance panel shows the overall rate. Validation warns when the upper bound exceeds 5%, or when the overlap has not been assessed. Flagged pairs are listed in `data/clean/ictrp_overlap_review.csv` for manual review. The assessment fetches ClinicalTrials.gov titles for the home-country studies (about 16,000, cached in `data/raw/ictrp/`). Pass `--no-overlap` to import without it.
+
+The estimator was checked against mock ChiCTR exports built from real ClinicalTrials.gov titles. Each export contained 10 hidden duplicates among 160 trials, and the hard negatives were reworded industry trials from the same sponsors. Across three samples, the estimates were 10.6, 7.4 and 9.7, and every 95% interval contained 10.
+
+The comparison covers only studies located in a registry's home country. A record whose countries include neither India nor China is never compared.
 
 ### Disease-matching validation
 
@@ -403,6 +417,7 @@ A full ClinicalTrials.gov rebuild can take some time because records returned by
 | `py/forecasting.py` | Horizon-specific registry forecasts and rolling validation |
 | `py/live.py` | Atomic selected-disease refresh and provenance metadata |
 | `py/ictrp.py` | WHO ICTRP import for CTRI and ChiCTR, de-duplicated against ClinicalTrials.gov |
+| `py/registry_overlap.py` | Estimated ICTRP trials that duplicate ClinicalTrials.gov records without a registry link |
 | `py/registries.py` | Combined registry activity and the large-country coverage check |
 | `py/validation.py` | Fail-closed analytical contracts and data-limitation warnings |
 | `py/disease_validation.py` | Blinded disease-matcher sampling, scoring and reporting |

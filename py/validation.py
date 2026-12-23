@@ -28,6 +28,8 @@ FACILITY_PATH = ROOT / "data" / "clean" / "ctgov_facilities.parquet"
 WHO_PATH = ROOT / "data" / "clean" / "who_daly_selected.parquet"
 GOLD_PATH = ROOT / "data" / "gold" / "country_interval_disease.parquet"
 CFG_PATH = ROOT / "config" / "sources.yaml"
+ICTRP_OVERLAP_PATH = ROOT / "data" / "clean" / "ictrp_overlap.json"
+ICTRP_MAX_DUPLICATE_RATE = 0.05
 DISEASE_REVIEW_SUMMARY_PATH = ROOT / "data" / "validation" / "disease_matching" / "metrics_summary.json"
 CONSTRUCT_HOLDS = {
     "HHD": "Recorded trial conditions do not cover enough of the WHO hypertensive heart disease construct.",
@@ -161,6 +163,24 @@ def validate_snapshots() -> ValidationReport:
         f"Every populous country has trial activity ({registries})" if missing_large.empty else
         f"Zero trials across all diseases and years: {describe_missing(missing_large)}. "
         "Check the country crosswalk in py/geography.py and the registries covering these countries.")
+    if ICTRP_PATH.exists():
+        try:
+            overlap = json.loads(ICTRP_OVERLAP_PATH.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            overlap = {}
+        upper = (overlap.get("rate_interval") or [None, None])[1]
+        overlap_ok = bool(overlap.get("assessed") and overlap.get("calibrated")
+                          and upper is not None and upper <= ICTRP_MAX_DUPLICATE_RATE)
+        if not overlap.get("assessed"):
+            detail = "Unlinked duplicates with ClinicalTrials.gov were not assessed; rerun python -m py.ictrp"
+        elif not overlap.get("calibrated"):
+            detail = (f"{overlap.get('flagged', 0)} ICTRP trials resemble ClinicalTrials.gov records, but too few "
+                      "registry-linked pairs exist to measure matcher recall")
+        else:
+            detail = (f"Estimated {overlap['rate']:.1%} of {overlap['trials_assessed']:,} ICTRP trials duplicate "
+                      f"ClinicalTrials.gov records (95% interval {overlap['rate_interval'][0]:.1%} to {upper:.1%}); "
+                      f"review data/clean/ictrp_overlap_review.csv")
+        add("ICTRP overlap with ClinicalTrials.gov", overlap_ok, detail, warning=True)
     dalys = pd.to_numeric(who["dalys"], errors="coerce")
     add("Finite non-negative burden", bool(np.isfinite(dalys).all() and (dalys >= 0).all()),
         f"{who['country_iso3'].nunique()} countries; {who['year'].nunique()} estimate years")

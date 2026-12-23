@@ -10,9 +10,11 @@ Rules, chosen to keep the counts additive with ClinicalTrials.gov:
 
 - Only the source registers listed in ``config/sources.yaml`` are kept
   (CTRI and ChiCTR by default).
-- A record is dropped if it is itself a ClinicalTrials.gov record, or if any
-  of its identifiers names an NCT number, because that study is already
-  counted from ClinicalTrials.gov.
+- A record is dropped if it is itself a ClinicalTrials.gov record, if any of
+  its identifiers names an NCT number, or if a ClinicalTrials.gov record cites
+  its CTRI or ChiCTR number, because that study is already counted.
+- Duplicates the registries do not link are estimated, not removed, by
+  :mod:`py.registry_overlap`.
 - Only interventional studies count; withdrawn records are dropped.
 - Diseases are matched with the same matcher as ClinicalTrials.gov, using the
   registered condition text (ICTRP carries no MeSH terms).
@@ -26,6 +28,8 @@ never enters the facility-capacity layer.
 Outputs:
   data/clean/ictrp_sites.parquet      same schema as ctgov_sites.parquet, plus registry
   data/clean/ictrp_provenance.json    input file, WHO processing date and drop counts
+  data/clean/ictrp_overlap.json       estimated unlinked duplicates, overall and by disease
+  data/clean/ictrp_overlap_review.csv flagged ICTRP and ClinicalTrials.gov pairs for review
 
 Run:
   python -m py.ictrp --input data/raw/ictrp/ictrp_export.csv
@@ -49,6 +53,7 @@ import yaml
 from .ctgov import MATCHER_VERSION, YEARS, _atomic_write_parquet, match_disease, parse_year_maybe
 from .geography import country_code
 from .global_health_sources import DISEASE_PATTERNS
+from .registry_overlap import assess, ctgov_citations, fetch_details, registry_key
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -56,6 +61,10 @@ CFG_PATH = ROOT / "config" / "sources.yaml"
 RAW_DIR = ROOT / "data" / "raw" / "ictrp"
 OUT_PARQUET = ROOT / "data" / "clean" / "ictrp_sites.parquet"
 OUT_PROVENANCE = ROOT / "data" / "clean" / "ictrp_provenance.json"
+OUT_OVERLAP = ROOT / "data" / "clean" / "ictrp_overlap.json"
+OUT_REVIEW = ROOT / "data" / "clean" / "ictrp_overlap_review.csv"
+FACILITY_PATH = ROOT / "data" / "clean" / "ctgov_facilities.parquet"
+DETAILS_CACHE = RAW_DIR / "ctgov_details.parquet"
 
 DEFAULT_REGISTERS = {"CTRI": "IND", "ChiCTR": "CHN"}
 
@@ -74,6 +83,11 @@ FIELDS = {
     "secondary_ids": ["Secondary_ID", "SecondaryIDs", "Secondary_IDs", "SecondaryID"],
     "bridged": ["Bridged_type", "Bridging_flag", "Childs", "other_records"],
     "export_date": ["Export_date", "Last_Refreshed_on"],
+    "public_title": ["Public_title", "Public_Title", "Title"],
+    "scientific_title": ["Scientific_title", "Scientific_Title"],
+    "acronym": ["Acronym"],
+    "sponsor": ["Primary_sponsor", "Primary_Sponsor", "Sponsor"],
+    "target_size": ["Target_size", "Target_Size", "Sample_size"],
 }
 REQUIRED = ("trial_id", "source_register", "countries", "condition", "study_type")
 
@@ -172,8 +186,10 @@ def standardize_phase(phase: str) -> str:
     return "NA"
 
 
-def cross_registered_nct(record: pd.Series) -> bool:
-    return bool(_NCT.search(f"{record['trial_id']} {record['secondary_ids']} {record['bridged']}"))
+def cited_ncts(record: pd.Series) -> list[str]:
+    """NCT numbers an ICTRP record cites as its own identifiers."""
+    text = f"{record['trial_id']} {record['secondary_ids']} {record['bridged']}"
+    return sorted({match.upper() for match in _NCT.findall(text)})
 
 
 def countries_for(value: str, unmapped: Counter) -> list[str]:
@@ -187,18 +203,29 @@ def countries_for(value: str, unmapped: Counter) -> list[str]:
     return sorted(set(codes))
 
 
-# Pipeline ------------------------
+TRIAL_COLUMNS = ["trial_id", "registry", "year", "causes", "countries", "public_title", "scientific_title",
+                 "acronym", "sponsor", "target_size"]
 
-def extract(records: pd.DataFrame, registers: dict[str, str] | None = None,
-            years: Iterable[int] = YEARS) -> tuple[pd.DataFrame, dict]:
-    """Classify an ICTRP export; return study-country events and drop counts."""
+
+def extract(records: pd.DataFrame, registers: dict[str, str] | None = None, years: Iterable[int] = YEARS,
+            ctgov_citations: dict[str, str] | None = None) -> tuple[pd.DataFrame, dict, pd.DataFrame, pd.DataFrame]:
+    """Classify an ICTRP export.
+
+    Returns study-country events, drop counts, the retained trials and the
+    trials dropped because the registries link them to a ClinicalTrials.gov
+    record (``linked``, with that ``nct_id``). ``ctgov_citations`` maps CTRI
+    and ChiCTR numbers cited by ClinicalTrials.gov records to their NCT number.
+    """
     registers = registers or load_registers()
+    citations = ctgov_citations or {}
     years = set(years)
     dropped: Counter = Counter()
     unmapped: Counter = Counter()
     excluded_types: Counter = Counter()
     fallback = 0
     events: list[dict] = []
+    trials: list[dict] = []
+    linked: list[dict] = []
     seen: set[str] = set()
     for _, record in records.iterrows():
         trial_id = record["trial_id"].strip()
@@ -210,8 +237,25 @@ def extract(records: pd.DataFrame, registers: dict[str, str] | None = None,
             dropped["duplicate or missing trial id"] += 1
             continue
         seen.add(trial_id)
-        if cross_registered_nct(record):
-            dropped["also on ClinicalTrials.gov"] += 1
+        own_ncts = cited_ncts(record)
+        citing_nct = citations.get(registry_key(trial_id))
+        year = parse_year_maybe(record["date_enrollment"]) or parse_year_maybe(record["date_registration"])
+        conditions = split_list(record["condition"])
+        causes = [cause for cause in DISEASE_PATTERNS if match_disease(cause, conditions)]
+        listed = countries_for(record["countries"], unmapped)
+        countries = listed or [registers[register]]
+        eligible = (is_interventional(record["study_type"]) and not is_withdrawn(record["recruitment_status"])
+                    and year is not None and year in years and bool(causes))
+        trial = {"trial_id": trial_id, "registry": register, "year": year, "causes": "|".join(causes),
+                 "countries": "|".join(countries), **{field: record[field].strip() for field in
+                                                      ("public_title", "scientific_title", "acronym", "sponsor",
+                                                       "target_size")}}
+        if own_ncts or citing_nct:
+            dropped["also on ClinicalTrials.gov" if own_ncts else "cited by a ClinicalTrials.gov record"] += 1
+            if eligible:
+                # A known duplicate pair: used to measure how well title matching finds the unlinked ones.
+                linked.append({**trial, "nct_id": own_ncts[0] if own_ncts else citing_nct,
+                               "link": "ICTRP record cites NCT" if own_ncts else "ClinicalTrials.gov cites registry ID"})
             continue
         if not is_interventional(record["study_type"]):
             dropped["not interventional"] += 1
@@ -220,19 +264,14 @@ def extract(records: pd.DataFrame, registers: dict[str, str] | None = None,
         if is_withdrawn(record["recruitment_status"]):
             dropped["withdrawn"] += 1
             continue
-        year = parse_year_maybe(record["date_enrollment"]) or parse_year_maybe(record["date_registration"])
         if year is None or year not in years:
             dropped["year missing or out of range"] += 1
             continue
-        conditions = split_list(record["condition"])
-        causes = [cause for cause in DISEASE_PATTERNS if match_disease(cause, conditions)]
         if not causes:
             dropped["no configured disease"] += 1
             continue
-        countries = countries_for(record["countries"], unmapped)
-        if not countries:
-            countries = [registers[register]]
-            fallback += 1
+        fallback += not listed
+        trials.append(trial)
         phase = standardize_phase(record["phase"])
         for cause in causes:
             for iso3 in countries:
@@ -247,10 +286,11 @@ def extract(records: pd.DataFrame, registers: dict[str, str] | None = None,
         "kept_by_registry": {k: int(v) for k, v in frame.groupby("registry")["trial_id"].nunique().items()},
         "dropped": dict(dropped),
         "excluded_study_types": dict(excluded_types.most_common(20)),
-        "home_country_fallback": fallback,
+        "home_country_fallback": int(fallback),
         "unmapped_country_labels": dict(unmapped.most_common(30)),
     }
-    return frame, stats
+    return (frame, stats, pd.DataFrame(trials, columns=TRIAL_COLUMNS),
+            pd.DataFrame(linked, columns=TRIAL_COLUMNS + ["nct_id", "link"]))
 
 
 def aggregate(events: pd.DataFrame, data_timestamp: str | None) -> pd.DataFrame:
@@ -281,13 +321,44 @@ def default_input() -> Path:
     return candidates[-1]
 
 
-def run(path: Path) -> pd.DataFrame:
+def _write_json(payload: dict, path: Path) -> None:
+    temporary = path.with_suffix(".json.tmp")
+    temporary.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
+    temporary.replace(path)
+
+
+def candidate_index(registers: dict[str, str], facility_path: Path = FACILITY_PATH) -> pd.DataFrame:
+    """ClinicalTrials.gov studies in the registries' home countries, by disease and year."""
+    columns = ["nct_id", "country_iso3", "cause_code", "year"]
+    if not facility_path.exists():
+        return pd.DataFrame(columns=columns)
+    frame = pd.read_parquet(facility_path, columns=columns,
+                            filters=[("country_iso3", "in", sorted(set(registers.values())))])
+    return frame.astype({"country_iso3": str, "cause_code": str}).drop_duplicates().reset_index(drop=True)
+
+
+def run(path: Path, overlap: bool = True) -> pd.DataFrame:
     path = Path(path)
+    registers = load_registers()
     records = read_export(path)
-    events, stats = extract(records)
+    details = pd.DataFrame(columns=["nct_id"])
+    index = candidate_index(registers)
+    if overlap:
+        cited = {nct for _, record in records.iterrows() for nct in cited_ncts(record)}
+        details = fetch_details(set(index["nct_id"]) | cited, DETAILS_CACHE)
+    events, stats, trials, linked = extract(records, registers, ctgov_citations=ctgov_citations(details)
+                                            if overlap else None)
     processed = _processing_date(records)
     agg = aggregate(events, processed)
+    if overlap:
+        summary, review = assess(trials, linked, details, index)
+        summary["exact_links"] = {str(k): int(v) for k, v in linked["link"].value_counts().items()}
+        review.to_csv(OUT_REVIEW, index=False)
+    else:
+        summary = {"assessed": False, "reason": "Run without --no-overlap to compare with ClinicalTrials.gov"}
+    summary["who_processing_date"] = processed
     _atomic_write_parquet(agg, OUT_PARQUET)
+    _write_json(summary, OUT_OVERLAP)
     provenance = {
         "source": "WHO International Clinical Trials Registry Platform (ICTRP)",
         "source_url": "https://trialsearch.who.int/",
@@ -295,17 +366,16 @@ def run(path: Path) -> pd.DataFrame:
         "input_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
         "who_processing_date": processed,
         "imported_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
-        "source_registers": load_registers(),
+        "source_registers": registers,
         "classifier_version": MATCHER_VERSION,
         "rows": int(len(agg)),
         **stats,
     }
-    temporary = OUT_PROVENANCE.with_suffix(".json.tmp")
-    temporary.write_text(json.dumps(provenance, indent=2, sort_keys=True), encoding="utf-8")
-    temporary.replace(OUT_PROVENANCE)
+    _write_json(provenance, OUT_PROVENANCE)
     print(json.dumps({key: provenance[key] for key in
                       ("input_file", "who_processing_date", "records_read", "trials_kept",
                        "kept_by_registry", "dropped", "home_country_fallback")}, indent=2))
+    print(json.dumps({key: value for key, value in summary.items() if key != "by_cause"}, indent=2))
     print(f"[OK] Wrote {OUT_PARQUET} (rows={len(agg)})")
     return agg
 
@@ -315,6 +385,8 @@ def main() -> None:
     parser.add_argument("--input", type=Path, help="ICTRP CSV or XML export (default: newest file in data/raw/ictrp)")
     parser.add_argument("--if-present", action="store_true",
                         help="Exit quietly when no export is available (used by the full build)")
+    parser.add_argument("--no-overlap", action="store_true",
+                        help="Skip the ClinicalTrials.gov comparison (no network; duplicates are not estimated)")
     args = parser.parse_args()
     try:
         path = args.input or default_input()
@@ -323,7 +395,7 @@ def main() -> None:
             print(f"[SKIP] {exc}")
             return
         raise SystemExit(str(exc)) from exc
-    run(path)
+    run(path, overlap=not args.no_overlap)
 
 
 if __name__ == "__main__":

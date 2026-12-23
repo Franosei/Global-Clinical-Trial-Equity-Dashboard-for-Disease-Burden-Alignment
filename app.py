@@ -57,6 +57,7 @@ WHO_PATH = ROOT / "data" / "clean" / "who_daly_selected.parquet"
 FACILITIES_PATH = ROOT / "data" / "clean" / "ctgov_facilities.parquet"
 RESOURCES_PATH = ROOT / "data" / "clean" / "country_resources.parquet"
 ICTRP_PROVENANCE_PATH = ROOT / "data" / "clean" / "ictrp_provenance.json"
+ICTRP_OVERLAP_PATH = ROOT / "data" / "clean" / "ictrp_overlap.json"
 CFG = yaml.safe_load((ROOT / "config" / "sources.yaml").read_text(encoding="utf-8"))
 PLANNING_BENCHMARKS = yaml.safe_load((ROOT / "config" / "planning_benchmarks.yaml").read_text(encoding="utf-8"))
 TUFTS_SITE_LANDSCAPE_URL = PLANNING_BENCHMARKS["site_landscape"]["source"]
@@ -159,9 +160,51 @@ def _ictrp_provenance():
     except (OSError, json.JSONDecodeError):
         return None
     registers = ", ".join(details.get("source_registers") or {})
+    overlap = _ictrp_overlap()
+    rate = overlap.get("rate")
+    duplicates = (f" An estimated {rate:.1%} of the added trials may still duplicate ClinicalTrials.gov records."
+                  if overlap.get("assessed") and overlap.get("calibrated") and rate is not None else "")
     return html.Div([html.B("Additional registries"), html.Span(f"WHO ICTRP: {registers}"),
                      html.Small(f"Processed by WHO ICTRP: {details.get('who_processing_date') or 'not recorded'}. "
-                                "Records also on ClinicalTrials.gov are excluded; no facility detail.")])
+                                "Records linked to ClinicalTrials.gov are excluded; no facility detail." + duplicates)])
+
+
+def _ictrp_overlap() -> dict:
+    if not ICTRP_PATH.exists() or not ICTRP_OVERLAP_PATH.exists():
+        return {}
+    try:
+        return json.loads(ICTRP_OVERLAP_PATH.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def _fmt_count(value) -> str:
+    return f"{value:,.0f}" if value >= 10 else f"{value:,.1f}".removesuffix(".0")
+
+
+def _ictrp_quality(cause: str) -> list:
+    """ICTRP trials added for a disease and how many may duplicate ClinicalTrials.gov."""
+    overlap = _ictrp_overlap()
+    if not overlap:
+        return []
+    if not overlap.get("assessed"):
+        return [html.Div([html.B("Not assessed"), html.Span(
+            "Possible double counts between WHO ICTRP and ClinicalTrials.gov")])]
+    row = overlap.get("by_cause", {}).get(cause)
+    if not row:
+        return []
+    estimate, low, high = row["estimated_duplicates"], row["low"], row["high"]
+    if overlap.get("calibrated"):
+        value = f"≈{_fmt_count(estimate)} ({_fmt_count(low)}–{_fmt_count(high)})"
+        note = "of them may also be on ClinicalTrials.gov without a registry link (estimate, 95% interval)"
+    else:
+        value = f"At least {_fmt_count(estimate)}"
+        note = ("of them may also be on ClinicalTrials.gov without a registry link "
+                "(too few linked pairs to measure how many the matcher misses)")
+    return [
+        html.Div([html.B(f"{row['trials']:,}"), html.Span("Trials added from CTRI and ChiCTR, all years")]),
+        html.Div([html.B(value), html.Span(note)]),
+    ]
 
 
 def _disease_quality(token, cause):
@@ -1367,6 +1410,7 @@ def render_dashboard(cause_code: str, years: list[int], extra_sites: int, strate
         html.Div([html.B(f"{zero_burden_count:,}"), html.Span("Placements with zero estimated DALYs")]),
         html.Div([html.B(quality_state.capitalize()), html.Span(quality_reason)]),
     ]
+    quality.extend(_ictrp_quality(cause_code))
     withdrawn = _legacy_withdrawn_placements(token, cause_code, start, end)
     if withdrawn:
         quality.append(html.Div([html.B(f"{withdrawn:,}"), html.Span(

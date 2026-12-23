@@ -11,7 +11,7 @@ REGISTERS = {"CTRI": "IND", "ChiCTR": "CHN"}
 def _events(tmp_path, rows, suffix=".csv"):
     path = tmp_path / f"export{suffix}"
     path.write_text(HEADER + "\n".join(rows) + "\n", encoding="utf-8")
-    events, stats = ictrp.extract(ictrp.read_export(path), REGISTERS, years=range(2000, 2027))
+    events, stats, *_ = ictrp.extract(ictrp.read_export(path), REGISTERS, years=range(2000, 2027))
     return events, stats
 
 
@@ -64,7 +64,7 @@ def test_xml_export_is_read_like_csv(tmp_path):
         "<Study_type>Interventional</Study_type><Phase>Phase IIb</Phase>"
         "<Date_enrollement>2021-01-05</Date_enrollement></Trial></Trials_downloaded_from_ICTRP>",
         encoding="utf-8")
-    events, _ = ictrp.extract(ictrp.read_export(path), REGISTERS, years=range(2000, 2027))
+    events, *_ = ictrp.extract(ictrp.read_export(path), REGISTERS, years=range(2000, 2027))
     assert events[["country_iso3", "cause_code", "phase"]].values.tolist() == [["IND", "MALARIA", "II"]]
 
 
@@ -84,5 +84,5 @@ def test_phase_normalisation(text, expected):
 
 
 def test_frame_is_empty_but_typed_when_nothing_matches():
-    frame, stats = ictrp.extract(pd.DataFrame(columns=list(ictrp.FIELDS)), REGISTERS)
+    frame, stats, *_ = ictrp.extract(pd.DataFrame(columns=list(ictrp.FIELDS)), REGISTERS)
     assert frame.empty and stats["trials_kept"] == 0
