@@ -52,11 +52,11 @@ All trial activity comes from ClinicalTrials.gov. Many trials are registered onl
 - the Pan African Clinical Trials Registry (PACTR);
 - the EU Clinical Trials Register and CTIS.
 
-Those trials are missing from the registry data. Counted alone, trial activity would be underestimated for countries in Africa, Asia, Europe and elsewhere outside the United States, so the dashboard would overestimate how far those countries fall short of their share of disease burden. The undercount is likely largest in countries with a strong national registry, such as India and China. For trials starting between 2021 and 2025, the dashboard can add an estimate of the missing trials, described below. Treat a low Equity Ratio as a prompt to check local registries, not as proof that few trials take place there.
+Those trials are missing from the registry data. Counted alone, trial activity would be underestimated for countries in Africa, Asia, Europe and elsewhere outside the United States, so the dashboard would overestimate how far those countries fall short of their share of disease burden. The undercount is likely largest in countries with a strong national registry, such as India and China. The dashboard can add an estimate of the missing trials for every year, described below. Treat a low Equity Ratio as a prompt to check local registries, not as proof that few trials take place there.
 
 #### Estimated trials in other registries
 
-`py/registry_gap.py` estimates how many trials starting between 2021 and 2025 are missing, country by country, and how the comparison changes when they are added.
+`py/registry_gap.py` estimates how many trials starting between 2021 and 2025 are missing, country by country, and how the comparison changes when they are added. `py/registry_ratio.py` then estimates, by MCMC, how the share of trials registered only elsewhere differs in every other year, so the estimate covers 2000 to 2026.
 
 The **Data view** control in the top bar offers three views:
 
@@ -66,7 +66,53 @@ The **Data view** control in the top bar offers three views:
 | **Coverage-adjusted** | Registry records plus the middle estimate of trials registered elsewhere | Exploratory prioritisation |
 | **Uncertainty** | As coverage-adjusted, with the estimate's 90% ranges | Whether conclusions remain robust |
 
-In the coverage-adjusted and uncertainty views, each country's middle estimate is added to its 2021–2025 counts. It is spread evenly across those years and labelled *Other registries (estimated)*. Other years count registry records only, and the headline says so. The chosen view flows through to:
+In the coverage-adjusted and uncertainty views, each country's estimate is added to its counts for every year and labelled *Other registries (estimated)*.
+
+#### A different ratio for every year
+
+The share of trials registered only elsewhere has changed over time, so the 2021–2025 ratio cannot simply be carried to other years. India shows why:
+
+| India | ClinicalTrials.gov placements a year | CTRI registrations a year |
+|---|---|---|
+| 2007–2020 | 53–123 | about 1,550 (21,739 by 2020) |
+| 2021–2023 | 85–97 | about 12,600 (59,532 by 2023) |
+| After 2023 | 95–96 | about 21,000 (123,503 latest) |
+
+A constant ratio would overstate India's missing trials before 2021 roughly eightfold. `py/registry_ratio.py` therefore estimates each WHO region's ratio for every year from 2000 to 2026, relative to its 2021–2025 level. For region *R* and year *t*:
+
+```text
+WHO trials[R, t] ~ a[R] × (ClinicalTrials.gov trials[R, t] + window-ratio missing trials[R, t] × g[R, t])
+```
+
+- **WHO trials:** the [WHO Global Observatory](https://www.who.int/observatories/global-observatory-on-health-research-and-development/monitoring/number-of-clinical-trials-by-year-country-who-region-and-income-group) counts of trials by region and year, from all registries in WHO ICTRP. The Observatory publishes no download, so the values in `data/reference/who_observatory_trials_by_region_year.csv` were read from its chart and are approximate (about ±10%). 2026 is incomplete and left out of the fit.
+- **Window-ratio missing trials:** each country's ClinicalTrials.gov trials that year, times its 2021–2025 ratio of missing to registry trials. A country with no registry trials contributes its window yearly average.
+- **g[R, t]:** the year's ratio relative to the window. Its logarithm follows a Gaussian random walk, so it may drift from year to year but not jump without evidence. It is scaled so that each region's 2021–2025 estimate is unchanged.
+- **a[R]:** a free scale factor. WHO counts all diseases and observational studies, while the dashboard counts interventional trials in 33 diseases.
+- **Error:** a log-normal error combines the chart-reading error with an extra scope error that the model estimates.
+- **India:** CTRI's totals by period (2007–2020, 2021–2023 and 2024 to date) add a second likelihood on South-East Asia's ratio, through India's estimate.
+
+The model is fitted in PyMC with the No-U-Turn sampler: 2 chains, 1,500 tuning steps and 1,000 draws each. Validation reports the largest R-hat, the smallest effective sample size and the number of divergences. The current fit has R-hat 1.00, a minimum bulk ESS of 816 and no divergences. The fit takes about five minutes, so it is saved (`data/clean/registry_gap_year_ratio.parquet`, 1,000 draws) and reused while its inputs are unchanged.
+
+Posterior median ratio, relative to 2021–2025:
+
+| Region | 2005 | 2010 | 2015 | 2020 | 2025 | 2026 |
+|---|---|---|---|---|---|---|
+| South-East Asia | 0.01 | 0.01 | 0.13 | 0.60 | 1.27 | 1.52 |
+| Western Pacific | 0.08 | 0.29 | 0.72 | 1.33 | 0.95 | 0.93 |
+| Europe | 0.09 | 0.18 | 0.50 | 1.17 | 0.89 | 0.89 |
+| Eastern Mediterranean | 0.09 | 0.15 | 0.44 | 0.68 | 1.01 | 1.00 |
+| Americas | 0.43 | 0.65 | 0.97 | 1.05 | 0.96 | 0.96 |
+| Africa | 0.63 | 0.68 | 0.78 | 0.97 | 1.01 | 1.01 |
+
+A country's estimate in a year is its registry placements that year, times its region's ratio that year, scaled so its 2021–2025 total is unchanged. A country with no placements follows its disease's yearly registry total. The coverage-adjusted view uses the posterior median ratio. The uncertainty view pairs each ratio draw with a draw of missing trials, so both uncertainties carry into the ranges. 2026 has no WHO data, so its ratio follows the random walk and its range is wide (South-East Asia: 0.74 to 3.01).
+
+Limits:
+
+- The ratio is estimated for regions, not countries. Within a region, Japan's registrations fell while China's rose, and the regional ratio cannot separate them.
+- Each country's disease mix is assumed constant over time.
+- If WHO counts by country and year are added to `data/reference/who_observatory_trials_by_country_year.csv`, they set those countries' profiles directly.
+
+The chosen view flows through to:
 
 - the headline figures;
 - the map, the largest gaps, the scatter and the equity bands;
@@ -75,12 +121,9 @@ In the coverage-adjusted and uncertainty views, each country's middle estimate i
 - the methods example;
 - the trial planner's country priorities and the approved-protocol allocation.
 
-In the uncertainty view, the map no longer shows equity ratios. Instead it groups countries as under-represented in at least 95% of simulations, uncertain, or at or above parity in at least 95%. The alignment figure shows its 90% range, and the headline says how many under-represented countries remain so.
+In the uncertainty view, the map no longer shows equity ratios. Instead it groups countries as under-represented in at least 95% of simulations, uncertain, or at or above parity in at least 95%. The alignment figure shows its 90% range, and the headline says how many under-represented countries remain so. It works for any selected years. The pipeline saves 1,000 of the 20,000 simulation draws of each country's missing trials (`data/clean/registry_gap_draws.parquet`), with each country's disease split (`registry_gap_weights.parquet`). The dashboard spreads them over the selected years with the yearly ratio draws.
 
-Some parts use registry records in every view:
-
-- **Facility shortlists and site screening,** because other registries do not list facilities in a comparable form.
-- **The activity forecast,** because adding trials to 2021–2025 alone would look like growth.
+Facility shortlists and site screening use registry records in every view, because other registries do not list facilities in a comparable form. The activity forecast follows the selected view; every year carries an estimate, so the window's edges create no artificial jump.
 
 If a WHO ICTRP export is imported, India and China receive no estimate, so their CTRI and ChiCTR trials are not counted twice.
 
@@ -479,6 +522,7 @@ A full ClinicalTrials.gov rebuild can take some time because records returned by
 | `py/registry_overlap.py` | Estimated ICTRP trials that duplicate ClinicalTrials.gov records without a registry link |
 | `py/registries.py` | Combined registry activity and the large-country coverage check |
 | `py/registry_gap.py` | Estimated trials registered outside ClinicalTrials.gov, by country and disease, with 90% ranges |
+| `py/registry_ratio.py` | MCMC estimate of each WHO region's yearly ratio of trials in other registries, 2000 to 2026 |
 | `py/validation.py` | Fail-closed analytical contracts and data-limitation warnings |
 | `py/disease_validation.py` | Blinded disease-matcher sampling, scoring and reporting |
 | `tests/` | Analytical unit tests |

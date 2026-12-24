@@ -28,7 +28,7 @@ STEPS = [
     ("ictrp", "Import WHO ICTRP registries (CTRI, ChiCTR) when an export is present"),
     ("resources", "Fetch World Bank price levels and infrastructure"),
     ("indices", "Compute dashboard-ready equity indices"),
-    ("registry_gap", "Estimate trials registered outside ClinicalTrials.gov, with 90% ranges"),
+    ("registry_gap", "Estimate trials registered outside ClinicalTrials.gov, with 90% ranges and yearly MCMC ratios"),
     ("validation", "Validate scientific and planning data contracts"),
 ]
 

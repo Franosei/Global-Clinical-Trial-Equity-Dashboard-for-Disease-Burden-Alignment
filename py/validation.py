@@ -207,6 +207,17 @@ def validate_snapshots() -> ValidationReport:
                   + (f"; figures still uncited for: {', '.join(unsourced)}" if unsourced else "")
                   + (" (py/registry_gap.py, EVIDENCE)" if uncited or unsourced else ""))
     add("Trials in other registries", current and not uncited and not unsourced, detail, warning=True)
+    ratio = gap.get("year_ratio")
+    diagnostics = (ratio or {}).get("diagnostics", {})
+    converged = bool(ratio) and diagnostics.get("max_rhat", 9) <= 1.01 and diagnostics.get("divergences", 1) == 0
+    add("Yearly ratio of trials in other registries", converged,
+        (f"Estimated by MCMC for each WHO region, {ratio['years'][0]} to {ratio['years'][1]}, from WHO counts "
+         f"{ratio['years_observed'][0]} to {ratio['years_observed'][1]} read from the Observatory chart; "
+         f"largest R-hat {diagnostics.get('max_rhat')}, smallest bulk ESS {diagnostics.get('min_ess_bulk')}, "
+         f"{diagnostics.get('divergences')} divergences") if ratio else
+        "Not estimated: years outside the measured window assume its ratio, which the registry data contradicts. "
+        "Add data/reference/who_observatory_trials_by_region_year.csv and rerun python -m py.registry_gap",
+        warning=True)
     dalys = pd.to_numeric(who["dalys"], errors="coerce")
     add("Finite non-negative burden", bool(np.isfinite(dalys).all() and (dalys >= 0).all()),
         f"{who['country_iso3'].nunique()} countries; {who['year'].nunique()} estimate years")

@@ -42,7 +42,11 @@ from py.global_health_sources import DISEASE_GROUPS, DISEASE_PATTERNS
 from py.indices import MIN_EXPECTED_PLACEMENTS, scope_for_years
 from py.live import read_status, refresh
 from py.registries import ICTRP_PATH, load_trial_activity
-from py.registry_gap import ESTIMATED_REGISTRY, estimated_activity
+from py.registry_gap import (DRAWS_PATH as REGISTRY_GAP_DRAWS_PATH, ESTIMATED_REGISTRY,
+                             PROFILES_PATH as REGISTRY_GAP_PROFILES_PATH,
+                             WEIGHTS_PATH as REGISTRY_GAP_WEIGHTS_PATH, estimated_activity, range_shares,
+                             range_uncertainty)
+from py.registry_ratio import RATIO_PATH as REGISTRY_GAP_RATIO_PATH
 from py.methods import display_math, sections as methods_sections
 from py.trial_evidence import (
     DIMENSIONS, STOPPED, comparable_demographics, evidence_snapshot, reconciled_review_sites, reviewed_evidence,
@@ -129,8 +133,29 @@ def _annual_cached(token: str) -> pd.DataFrame:
     """
     frame = _registry_annual_cached(token)
     imported = _ictrp_home_countries() if ICTRP_PATH.exists() else ()
-    estimate = estimated_activity(REGISTRY_GAP_PATH, imported)
+    estimate = estimated_activity(frame, REGISTRY_GAP_PATH, imported, _registry_gap_profiles(token),
+                                  _registry_gap_ratio(token))
     return pd.concat([frame, estimate], ignore_index=True) if len(estimate) and len(frame) else frame
+
+
+@lru_cache(maxsize=2)
+def _registry_gap_profiles(_token: str) -> pd.DataFrame:
+    """WHO year profiles by country (countries x years), or empty when no WHO counts are loaded."""
+    try:
+        profiles = pd.read_parquet(REGISTRY_GAP_PROFILES_PATH)
+    except (OSError, ValueError):
+        return pd.DataFrame()
+    profiles.columns = [int(year) for year in profiles.columns]
+    return profiles
+
+
+@lru_cache(maxsize=2)
+def _registry_gap_ratio(_token: str) -> pd.DataFrame | None:
+    """MCMC draws of each WHO region's yearly ratio of trials in other registries, relative to the window."""
+    try:
+        return pd.read_parquet(REGISTRY_GAP_RATIO_PATH)
+    except (OSError, ValueError):
+        return None
 
 
 def _ictrp_home_countries() -> tuple[str, ...]:
@@ -222,8 +247,10 @@ def _missing_registry_notice(estimated: float = 0.0, window: list | None = None)
     """Say how trials registered only outside ClinicalTrials.gov are handled."""
     if estimated > 0 and window:
         return [html.Div([html.B(f"≈{estimated:,.0f}"), html.Span(
-            f"Placements estimated to be registered only in other registries, {window[0]} to {window[1]}. "
-            "They change country counts but carry no facility detail. See Trials registered elsewhere."
+            "Placements estimated to be registered only in other registries, measured for "
+            f"{window[0]} to {window[1]} and carried to other years by each WHO region's yearly ratio, estimated by "
+            "MCMC from WHO registry counts. They change "
+            "country counts but carry no facility detail. See Trials registered elsewhere."
         )])]
     imported = "" if _missing_registries() else " other than the imported WHO ICTRP registries"
     return [html.Div([html.B("Other registries"), html.Span(
@@ -241,6 +268,30 @@ def _registry_gap(_token: str) -> tuple[pd.DataFrame | None, dict]:
         return pd.read_parquet(REGISTRY_GAP_PATH), json.loads(REGISTRY_GAP_SUMMARY_PATH.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None, {}
+
+
+@lru_cache(maxsize=2)
+def _registry_gap_draws(_token: str) -> tuple[pd.DataFrame | None, pd.DataFrame | None]:
+    """Saved simulation draws of each country's missing trials, and each country's disease weights."""
+    try:
+        return pd.read_parquet(REGISTRY_GAP_DRAWS_PATH), pd.read_parquet(REGISTRY_GAP_WEIGHTS_PATH)
+    except (OSError, ValueError):
+        return None, None
+
+
+@lru_cache(maxsize=96)
+def _range_uncertainty(token: str, cause_code: str, start: int, end: int) -> dict:
+    """How robust the comparison is to trials in other registries, for any selected years."""
+    draws, weights = _registry_gap_draws(token)
+    if draws is None or cause_code not in weights:
+        return {}
+    _, observed = _scope(token, cause_code, start, end, OBSERVED)
+    observed = observed.set_index("country_iso3")
+    imported = _ictrp_home_countries() if ICTRP_PATH.exists() else ()
+    draws = draws.drop(index=[c for c in imported if c in draws.index])
+    shares = range_shares(_registry_annual_cached(token), cause_code, start, end, observed.index,
+                          profiles=_registry_gap_profiles(token), ratio=_registry_gap_ratio(token))
+    return range_uncertainty(observed["trial_sites"], observed["burden_share"], shares, weights[cause_code], draws)
 
 
 def _registry_gap_figure(rows: pd.DataFrame) -> go.Figure:
@@ -451,12 +502,12 @@ def _forecast_registry(_token: str) -> pd.DataFrame:
 
 
 @lru_cache(maxsize=32)
-def _activity_forecast(token: str, cause_code: str):
+def _activity_forecast(token: str, cause_code: str, view: str = DEFAULT_VIEW):
     context = registry_predictors(_forecast_registry(token), cause_code)
-    # Registry counts only: the other-registry estimate covers a single window, and adding it to those years
-    # alone would look like growth.
+    # Every year carries an estimate (each WHO region's yearly ratio, estimated by MCMC), so the adjusted series
+    # has no artificial jump at the window's edge.
     return project_activity(
-        _registry_annual_cached(token), cause_code, context, last_complete=CURRENT_YEAR - 1,
+        _view_annual(token, view), cause_code, context, last_complete=CURRENT_YEAR - 1,
         horizon=FORECAST_HORIZON, lookback=FORECAST_LOOKBACK,
     )
 
@@ -464,15 +515,16 @@ def _activity_forecast(token: str, cause_code: str):
 @callback(
     Output("forecast-chart", "figure"), Output("forecast-readout", "children"),
     Output("forecast-validation", "figure"), Output("forecast-disease-title", "children"),
-    Input("cause", "value"), Input("snapshot-token", "data"),
+    Input("cause", "value"), Input("snapshot-token", "data"), Input("data-view", "value"),
 )
-def render_forecast(cause_code, token):
+def render_forecast(cause_code, token, view=DEFAULT_VIEW):
+    view = view if view in DATA_VIEWS else DEFAULT_VIEW
     projection, validation = _base_figure(), _base_figure()
     title = f"Trial activity forecast for {DISEASE_PATTERNS[cause_code][0]}"
     state, reason = _disease_quality(token, cause_code)
     if state == "not interpretable":
         return projection, html.P(reason, role="status"), validation, title
-    forecast = _activity_forecast(token, cause_code)
+    forecast = _activity_forecast(token, cause_code, view)
     if forecast.future.empty:
         return projection, html.P("At least four covered years are needed for a forecast."), validation, title
     future = forecast.future
@@ -1419,10 +1471,13 @@ def render_registry_gap(cause_code: str, token: str):
         html.P(f"Covers trials starting {start} to {end}, whatever years are selected above. Missing trials are "
                "estimated by country from published registry totals and split across diseases using each "
                "country's disease mix. Ranges for many countries are assumed (see the evidence column). "
-               "The Coverage-adjusted and Uncertainty views add the middle estimate to these years; the Observed "
+               "The Coverage-adjusted and Uncertainty views add the estimate to every year. Each WHO region's ratio of "
+               "trials in other registries changes by year; it is estimated by MCMC from WHO Global Observatory "
+               "counts by region and year and India's CTRI totals, and its uncertainty is carried into the "
+               "Uncertainty view. The Observed "
                "view counts registry records only. "
-               "Facilities in other registries are unknown, so facility shortlists and the forecast use registry "
-               "records only.",
+               "Facilities in other registries are unknown, so facility shortlists use registry records only; "
+               "the forecast follows the selected view.",
                className="chapter-note"),
     ]
     table = rows.sort_values("burden_share", ascending=False).assign(
@@ -1473,6 +1528,10 @@ def render_dashboard(cause_code: str, years: list[int], extra_sites: int, strate
                  else pd.Series(dtype=float))
     estimated_total = float(estimated.reindex(selected["country_iso3"]).fillna(0).sum())
     gap_frame, gap_summary = _registry_gap(token)
+    # The simulations describe one window. Their ranges and robustness apply only when exactly those years are
+    # selected; other ranges would mix simulated and unsimulated years.
+    robustness = _range_uncertainty(token, cause_code, start, end) if view == UNCERTAINTY else {}
+    uncertainty_applies = bool(robustness)
     sites_detail = (f"Study–country pairs, ≈{estimated_total:,.0f} estimated in other registries"
                     if estimated_total >= 0.5 else "Study–country pairs")
     align = alignment_score(selected["trial_share"], selected["burden_share"])
@@ -1498,10 +1557,8 @@ def render_dashboard(cause_code: str, years: list[int], extra_sites: int, strate
                       ticktext=["0.125", "0.25", "0.5", "parity", "2", "4", "8"], tickfont=dict(size=10, color=INK2)),
     ))
     style_geo(map_fig, 460)
-    cause_gap = (gap_frame[gap_frame["cause_code"] == cause_code].set_index("country_iso3")
-                 if gap_frame is not None else pd.DataFrame())
-    if view == UNCERTAINTY and not cause_gap.empty:
-        chance = selected["country_iso3"].map(cause_gap["prob_under_represented"])
+    if uncertainty_applies:
+        chance = selected["country_iso3"].map(robustness["prob_under_represented"])
         robust_class = np.select([chance >= ROBUST, chance <= 1 - ROBUST], [-1, 1], 0).astype(float)
         robust_class[chance.isna().to_numpy()] = np.nan
         map_fig = go.Figure(go.Choropleth(
@@ -1706,29 +1763,33 @@ def render_dashboard(cause_code: str, years: list[int], extra_sites: int, strate
     if withdrawn:
         dek += f" At least {withdrawn:,} withdrawn listings remain in these legacy activity totals."
     window = gap_summary.get("window")
-    cause_result = gap_summary.get("by_cause", {}).get(cause_code, {})
-    if view == UNCERTAINTY and cause_result and quality_state == "validated":
-        low, mid, high = cause_result["alignment_adjusted"]
-        lost = len(cause_result["no_longer_secure"])
-        dek += (f" Across the simulations of trials in other registries ({window[0]} to {window[1]}), alignment is "
-                f"{mid:.0f} (90% range {low:.0f} to {high:.0f}). {cause_result['countries_securely_under']} of "
-                f"{cause_result['countries_under_now']} under-represented countries stay so in at least "
-                f"{ROBUST:.0%} of them; {lost} {'is' if lost == 1 else 'are'} uncertain. The map shows which.")
-        if start != window[0] or end != window[1]:
-            dek += f" The uncertainty is estimated for {window[0]} to {window[1]} only."
+    year_ratio = gap_summary.get("year_ratio")
+    ratio_note = ""
+    if window and (start < window[0] or end > window[1]):
+        ratio_note = (f" The estimate is measured for {window[0]} to {window[1]}; other years use each WHO region's "
+                      "yearly ratio, estimated by MCMC from WHO registry counts by year."
+                      if year_ratio else
+                      f" The estimate is measured for {window[0]} to {window[1]}; the yearly ratio has not been "
+                      "estimated, so other years assume the window's ratio. Run the build to estimate it.")
+    if uncertainty_applies and quality_state == "validated":
+        low, mid, high = robustness["alignment"]
+        lost = len(robustness["no_longer_secure"])
+        dek += (f" Across the simulations of trials in other registries, alignment is {mid:.0f} (90% range "
+                f"{low:.0f} to {high:.0f}). {robustness['countries_securely_under']} of "
+                f"{robustness['countries_under_now']} under-represented countries stay so in at least "
+                f"{ROBUST:.0%} of them; {lost} {'is' if lost == 1 else 'are'} uncertain. The map shows which."
+                + ratio_note)
     elif estimated_total >= 0.5 and window:
         dek += (f" Counts include about {estimated_total:,.0f} placements estimated to be registered only in "
-                f"other registries, {window[0]} to {window[1]}.")
+                "other registries." + ratio_note)
         widest_gap = pd.DataFrame()
         if total_sites > 0 and quality_state == "validated" and gap_frame is not None:
             widest_gap = gap_frame[(gap_frame["cause_code"] == cause_code)
                                    & (gap_frame["country_iso3"] == widest["country_iso3"])]
-        if not widest_gap.empty:
+        if not widest_gap.empty and not ratio_note:
             chance = float(widest_gap["prob_under_represented"].iloc[0])
             dek += (f" Across that estimate's uncertainty, {widest['country_name']} is under-represented in "
                     f"{chance:.0%} of simulations.")
-        if start < window[0] or end > window[1]:
-            dek += f" Years outside {window[0]} to {window[1]} count registry records only."
     elif view == OBSERVED:
         dek += (" Counts are registry records only. Trials registered only in other registries are not counted, so "
                 "some gaps look larger than they are; the Coverage-adjusted view adds an estimate.")
@@ -1752,9 +1813,8 @@ def render_dashboard(cause_code: str, years: list[int], extra_sites: int, strate
     return (
         f"{total_sites:,.0f}", sites_detail,
         f"{covered}", f"of {all_countries} with a burden estimate",
-        f"{align:.0f}", (f"of 100; 90% range {cause_result['alignment_adjusted'][0]:.0f} to "
-                         f"{cause_result['alignment_adjusted'][2]:.0f} ({window[0]} to {window[1]})"
-                         if view == UNCERTAINTY and cause_result else "of 100; 100 is proportional"),
+        f"{align:.0f}", (f"of 100; 90% range {robustness['alignment'][0]:.0f} to {robustness['alignment'][2]:.0f}"
+                         if uncertainty_applies else "of 100; 100 is proportional"),
         f"{underserved_burden:.0%}", "in countries with a reportable ratio below 0.8×",
         f"{theil:.2f}", "0 is proportional",
         map_fig, priority_fig, scatter, dist_fig,
@@ -2611,7 +2671,7 @@ $$\\tfrac{{1}}{{2}}\\sum_c |p_c - b_c| = {tvd:.4f} \\quad\\Rightarrow\\quad A = 
 $$T = \\sum_c p_c \\ln(p_c / b_c) = {theil:.4f}, \\qquad U = {_fmt_share(under, math=True)} \\text{{ of burden in countries with ER}} < 0.8$$
 """]
 
-    forecast = _activity_forecast(token, cause_code)
+    forecast = _activity_forecast(token, cause_code, view)
     if forecast.future.empty:
         text.append("**Forecast.** At least four covered years of history are required.")
     else:

@@ -129,6 +129,9 @@ def simulate_allocation(
     """
     deterministic = allocate_sites(data, extra_sites, strategy)
     current = np.nan_to_num(data["trial_sites"].to_numpy(float), nan=0.0)
+    if current.sum() <= 0 and int(extra_sites) <= 0:
+        # No placements before or after: shares are undefined, so every summary is missing.
+        return SimulationSummary(*[float("nan")] * 6)
     burden = np.nan_to_num(data["burden_share"].to_numpy(float), nan=0.0)
     burden = burden / burden.sum()
     alloc = deterministic["allocated_sites"].to_numpy(float)
